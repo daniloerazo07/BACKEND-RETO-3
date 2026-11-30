@@ -1,0 +1,67 @@
+# Cambia la URL para verificar Render.
+@base = http://localhost:5050/api/v1
+
+GET {{base}}/salud
+
+###
+
+GET {{base}}/productos?limit=10
+
+###
+
+# El cliente REST conserva la cookie si su almacén de cookies está habilitado.
+# Cambia cédula y correo al repetir el registro.
+POST {{base}}/auth/register
+X-Violetta-Request: 1
+Content-Type: application/json
+
+{
+  "cedula": "1111111111",
+  "nombre": "Cliente",
+  "apellido": "Demostración",
+  "correo": "cliente.demo@violetta.example",
+  "password": "DemostracionLocal123"
+}
+
+###
+
+GET {{base}}/auth/me
+
+###
+
+POST {{base}}/carrito/items
+X-Violetta-Request: 1
+Content-Type: application/json
+
+{
+  "productoId": "PRD001",
+  "cantidad": 1
+}
+
+###
+
+GET {{base}}/carrito
+
+###
+
+# Usa una fecha de retiro vigente antes de ejecutar la solicitud.
+POST {{base}}/pedidos
+X-Violetta-Request: 1
+Content-Type: application/json
+
+{
+  "metodoPago": "EFECTIVO",
+  "entrega": {
+    "tipo": "RETIRO",
+    "fechaProgramada": "2026-12-01"
+  }
+}
+
+###
+
+GET {{base}}/pedidos/mis-pedidos
+
+###
+
+POST {{base}}/auth/logout
+X-Violetta-Request: 1

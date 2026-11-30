@@ -1,0 +1,363 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Usuario {
+  id                        String                  @id @map("usu_cedula") @db.VarChar(10)
+  nombre                    String                  @map("usu_nombre") @db.VarChar(60)
+  apellido                  String                  @map("usu_apellido") @db.VarChar(60)
+  correo                    String                  @unique @map("usu_correo") @db.VarChar(150)
+  claveHash                 String                  @map("usu_clave_hash") @db.VarChar(255)
+  telefono                  String?                 @map("usu_telefono") @db.VarChar(15)
+  fechaRegistro             DateTime                @default(now()) @map("usu_fecha_registro") @db.Timestamp(3)
+  estado                    String                  @default("ACTIVO") @map("usu_estado") @db.VarChar(10)
+  usuarioRolList            UsuarioRol[]
+  direccionList             Direccion[]
+  compraList                Compra[]
+  movimientoInventarioList  MovimientoInventario[]
+  detalleCarritoList        DetalleCarrito[]
+  pedidoList                Pedido[]
+  historialEstadoPedidoList HistorialEstadoPedido[]
+  pagoList                  Pago[]
+
+  @@map("usuario")
+}
+
+model Rol {
+  id             String       @id @map("rol_codigo") @db.VarChar(5)
+  nombre         String       @unique @map("rol_nombre") @db.VarChar(30)
+  descripcion    String?      @map("rol_descripcion") @db.VarChar(200)
+  estado         String       @default("A") @map("rol_estado") @db.Char(1)
+  usuarioRolList UsuarioRol[]
+
+  @@map("rol")
+}
+
+model UsuarioRol {
+  usuarioId       String   @map("usu_cedula") @db.VarChar(10)
+  rolId           String   @map("rol_codigo") @db.VarChar(5)
+  fechaAsignacion DateTime @default(now()) @map("uro_fecha_asignacion") @db.Timestamp(3)
+  estado          String   @default("A") @map("uro_estado") @db.Char(1)
+  usuario         Usuario  @relation(fields: [usuarioId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  rol             Rol      @relation(fields: [rolId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([usuarioId, rolId])
+  @@index([rolId])
+  @@map("usuario_rol")
+}
+
+model Direccion {
+  id              Int     @id @default(autoincrement()) @map("dir_numero")
+  usuarioId       String  @map("usu_cedula") @db.VarChar(10)
+  alias           String? @map("dir_alias") @db.VarChar(30)
+  provincia       String  @map("dir_provincia") @db.VarChar(60)
+  ciudad          String  @map("dir_ciudad") @db.VarChar(60)
+  sector          String? @map("dir_sector") @db.VarChar(80)
+  callePrincipal  String  @map("dir_calle_principal") @db.VarChar(120)
+  calleSecundaria String? @map("dir_calle_secundaria") @db.VarChar(120)
+  numeroDomicilio String? @map("dir_numero_domicilio") @db.VarChar(20)
+  referencia      String? @map("dir_referencia") @db.VarChar(250)
+  principal       String  @default("N") @map("dir_principal") @db.Char(1)
+  estado          String  @default("A") @map("dir_estado") @db.Char(1)
+  usuario         Usuario @relation(fields: [usuarioId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([usuarioId])
+  @@map("direccion")
+}
+
+model Componente {
+  id                      String                @id @map("cmp_codigo") @db.VarChar(10)
+  nombre                  String                @unique @map("cmp_nombre") @db.VarChar(80)
+  descripcion             String?               @map("cmp_descripcion") @db.VarChar(250)
+  tipo                    String                @map("cmp_tipo") @db.VarChar(15)
+  unidad                  String                @map("cmp_unidad") @db.VarChar(10)
+  perecible               String                @map("cmp_perecible") @db.Char(1)
+  stockMinimo             Decimal               @map("cmp_stock_minimo") @db.Decimal(10, 2)
+  estado                  String                @default("A") @map("cmp_estado") @db.Char(1)
+  proveedorComponenteList ProveedorComponente[]
+  productoComponenteList  ProductoComponente[]
+  detalleCompraList       DetalleCompra[]
+  reservaInventarioList   ReservaInventario[]
+
+  @@map("componente")
+}
+
+model Producto {
+  id                     String               @id @map("prd_codigo") @db.VarChar(10)
+  nombre                 String               @unique @map("prd_nombre") @db.VarChar(100)
+  descripcion            String?              @map("prd_descripcion") @db.VarChar(500)
+  precio                 Decimal              @map("prd_precio") @db.Decimal(10, 2)
+  imagen                 String?              @map("prd_imagen") @db.VarChar(500)
+  fechaCreacion          DateTime             @default(now()) @map("prd_fecha_creacion") @db.Timestamp(3)
+  estado                 String               @default("A") @map("prd_estado") @db.Char(1)
+  productoComponenteList ProductoComponente[]
+  detalleCarritoList     DetalleCarrito[]
+  detallePedidoList      DetallePedido[]
+  detalleFacturaList     DetalleFactura[]
+
+  @@map("producto")
+}
+
+model ProductoComponente {
+  productoId   String     @map("prd_codigo") @db.VarChar(10)
+  componenteId String     @map("cmp_codigo") @db.VarChar(10)
+  cantidad     Decimal    @map("pdc_cantidad") @db.Decimal(10, 2)
+  producto     Producto   @relation(fields: [productoId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  componente   Componente @relation(fields: [componenteId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([productoId, componenteId])
+  @@index([componenteId])
+  @@map("producto_componente")
+}
+
+model Proveedor {
+  id                      String                @id @map("prv_ruc") @db.VarChar(13)
+  razonSocial             String                @map("prv_razon_social") @db.VarChar(150)
+  contacto                String?               @map("prv_contacto") @db.VarChar(100)
+  telefono                String?               @map("prv_telefono") @db.VarChar(15)
+  correo                  String?               @map("prv_correo") @db.VarChar(150)
+  direccion               String?               @map("prv_direccion") @db.VarChar(250)
+  estado                  String                @default("A") @map("prv_estado") @db.Char(1)
+  proveedorComponenteList ProveedorComponente[]
+  compraList              Compra[]
+
+  @@map("proveedor")
+}
+
+model ProveedorComponente {
+  proveedorId      String     @map("prv_ruc") @db.VarChar(13)
+  componenteId     String     @map("cmp_codigo") @db.VarChar(10)
+  codigoReferencia String?    @map("pvc_codigo_referencia") @db.VarChar(30)
+  estado           String     @default("A") @map("pvc_estado") @db.Char(1)
+  proveedor        Proveedor  @relation(fields: [proveedorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  componente       Componente @relation(fields: [componenteId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([proveedorId, componenteId])
+  @@index([componenteId])
+  @@map("proveedor_componente")
+}
+
+model Compra {
+  id                String          @id @map("com_numero") @db.VarChar(15)
+  proveedorId       String          @map("prv_ruc") @db.VarChar(13)
+  usuarioId         String          @map("usu_cedula") @db.VarChar(10)
+  numeroDocumento   String?         @map("com_numero_documento") @db.VarChar(30)
+  fecha             DateTime        @map("com_fecha") @db.Date
+  fechaRegistro     DateTime        @default(now()) @map("com_fecha_registro") @db.Timestamp(3)
+  observacion       String?         @map("com_observacion") @db.VarChar(500)
+  estado            String          @default("REGISTRADA") @map("com_estado") @db.VarChar(10)
+  proveedor         Proveedor       @relation(fields: [proveedorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  usuario           Usuario         @relation(fields: [usuarioId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  detalleCompraList DetalleCompra[]
+
+  @@unique([proveedorId, numeroDocumento])
+  @@index([proveedorId])
+  @@index([usuarioId])
+  @@map("compra")
+}
+
+model DetalleCompra {
+  compraId       String     @map("com_numero") @db.VarChar(15)
+  componenteId   String     @map("cmp_codigo") @db.VarChar(10)
+  cantidad       Decimal    @map("dco_cantidad") @db.Decimal(10, 2)
+  precioUnitario Decimal    @map("dco_precio_unitario") @db.Decimal(10, 2)
+  compra         Compra     @relation(fields: [compraId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  componente     Componente @relation(fields: [componenteId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  loteList       Lote[]
+
+  @@id([compraId, componenteId])
+  @@index([componenteId])
+  @@map("detalle_compra")
+}
+
+model Lote {
+  id                       String                 @id @map("lot_codigo") @db.VarChar(20)
+  compraId                 String                 @map("com_numero") @db.VarChar(15)
+  componenteId             String                 @map("cmp_codigo") @db.VarChar(10)
+  fechaIngreso             DateTime               @map("lot_fecha_ingreso") @db.Date
+  fechaCaducidad           DateTime?              @map("lot_fecha_caducidad") @db.Date
+  estado                   String                 @default("ACTIVO") @map("lot_estado") @db.VarChar(10)
+  observacion              String?                @map("lot_observacion") @db.VarChar(300)
+  detalleCompra            DetalleCompra          @relation(fields: [compraId, componenteId], references: [compraId, componenteId], onDelete: Restrict, onUpdate: Restrict)
+  movimientoInventarioList MovimientoInventario[]
+
+  @@index([compraId, componenteId])
+  @@map("lote")
+}
+
+model MovimientoInventario {
+  id         Int      @id @default(autoincrement()) @map("mov_numero")
+  loteId     String   @map("lot_codigo") @db.VarChar(20)
+  usuarioId  String   @map("usu_cedula") @db.VarChar(10)
+  pedidoId   String?  @map("ped_numero") @db.VarChar(15)
+  tipo       String   @map("mov_tipo") @db.VarChar(20)
+  cantidad   Decimal  @map("mov_cantidad") @db.Decimal(10, 2)
+  fecha      DateTime @default(now()) @map("mov_fecha") @db.Timestamp(3)
+  motivo     String?  @map("mov_motivo") @db.VarChar(300)
+  referencia String?  @map("mov_referencia") @db.VarChar(50)
+  lote       Lote     @relation(fields: [loteId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  usuario    Usuario  @relation(fields: [usuarioId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  pedido     Pedido?  @relation(fields: [pedidoId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([loteId])
+  @@index([usuarioId])
+  @@index([pedidoId])
+  @@map("movimiento_inventario")
+}
+
+model DetalleCarrito {
+  usuarioId          String    @map("usu_cedula") @db.VarChar(10)
+  productoId         String    @map("prd_codigo") @db.VarChar(10)
+  cantidad           Int       @map("dca_cantidad")
+  fechaAgregado      DateTime  @default(now()) @map("dca_fecha_agregado") @db.Timestamp(3)
+  fechaActualizacion DateTime? @map("dca_fecha_actualizacion") @db.Timestamp(3)
+  usuario            Usuario   @relation(fields: [usuarioId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  producto           Producto  @relation(fields: [productoId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([usuarioId, productoId])
+  @@index([productoId])
+  @@map("detalle_carrito")
+}
+
+model Pedido {
+  id                        String                  @id @map("ped_numero") @db.VarChar(15)
+  usuarioId                 String                  @map("usu_cedula") @db.VarChar(10)
+  fecha                     DateTime                @default(now()) @map("ped_fecha") @db.Timestamp(3)
+  costoEnvio                Decimal                 @map("ped_costo_envio") @db.Decimal(10, 2)
+  observacion               String?                 @map("ped_observacion") @db.VarChar(500)
+  movimientoInventarioList  MovimientoInventario[]
+  usuario                   Usuario                 @relation(fields: [usuarioId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  detallePedidoList         DetallePedido[]
+  reservaInventarioList     ReservaInventario[]
+  historialEstadoPedidoList HistorialEstadoPedido[]
+  pagoList                  Pago[]
+  entrega                   Entrega?
+  factura                   Factura?
+
+  @@index([usuarioId])
+  @@map("pedido")
+}
+
+model DetallePedido {
+  pedidoId       String   @map("ped_numero") @db.VarChar(15)
+  productoId     String   @map("prd_codigo") @db.VarChar(10)
+  cantidad       Int      @map("dpe_cantidad")
+  precioUnitario Decimal  @map("dpe_precio_unitario") @db.Decimal(10, 2)
+  mensaje        String?  @map("dpe_mensaje") @db.VarChar(250)
+  pedido         Pedido   @relation(fields: [pedidoId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  producto       Producto @relation(fields: [productoId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([pedidoId, productoId])
+  @@index([productoId])
+  @@map("detalle_pedido")
+}
+
+model ReservaInventario {
+  pedidoId     String     @map("ped_numero") @db.VarChar(15)
+  componenteId String     @map("cmp_codigo") @db.VarChar(10)
+  cantidad     Decimal    @map("res_cantidad") @db.Decimal(10, 2)
+  fecha        DateTime   @default(now()) @map("res_fecha") @db.Timestamp(3)
+  estado       String     @default("ACTIVA") @map("res_estado") @db.VarChar(10)
+  pedido       Pedido     @relation(fields: [pedidoId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  componente   Componente @relation(fields: [componenteId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([pedidoId, componenteId])
+  @@index([componenteId])
+  @@map("reserva_inventario")
+}
+
+model HistorialEstadoPedido {
+  id          Int      @id @default(autoincrement()) @map("his_numero")
+  pedidoId    String   @map("ped_numero") @db.VarChar(15)
+  usuarioId   String?  @map("usu_cedula") @db.VarChar(10)
+  estado      String   @map("his_estado") @db.VarChar(20)
+  fecha       DateTime @default(now()) @map("his_fecha") @db.Timestamp(3)
+  observacion String?  @map("his_observacion") @db.VarChar(300)
+  pedido      Pedido   @relation(fields: [pedidoId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  usuario     Usuario? @relation(fields: [usuarioId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([pedidoId])
+  @@index([usuarioId])
+  @@map("historial_estado_pedido")
+}
+
+model Pago {
+  id                Int       @id @default(autoincrement()) @map("pag_numero")
+  pedidoId          String    @map("ped_numero") @db.VarChar(15)
+  usuarioId         String?   @map("usu_cedula") @db.VarChar(10)
+  metodo            String    @map("pag_metodo") @db.VarChar(15)
+  estado            String    @default("PENDIENTE") @map("pag_estado") @db.VarChar(12)
+  monto             Decimal   @map("pag_monto") @db.Decimal(10, 2)
+  fecha             DateTime  @default(now()) @map("pag_fecha") @db.Timestamp(3)
+  referencia        String?   @map("pag_referencia") @db.VarChar(100)
+  fechaConfirmacion DateTime? @map("pag_fecha_confirmacion") @db.Timestamp(3)
+  observacion       String?   @map("pag_observacion") @db.VarChar(300)
+  pedido            Pedido    @relation(fields: [pedidoId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  usuario           Usuario?  @relation(fields: [usuarioId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([pedidoId])
+  @@index([usuarioId])
+  @@map("pago")
+}
+
+model Entrega {
+  pedidoId             String    @id @map("ped_numero") @db.VarChar(15)
+  tipo                 String    @map("ent_tipo") @db.VarChar(10)
+  fechaProgramada      DateTime  @map("ent_fecha_programada") @db.Date
+  franja               String?   @map("ent_franja") @db.VarChar(10)
+  nombreDestinatario   String?   @map("ent_nombre_destinatario") @db.VarChar(100)
+  telefonoDestinatario String?   @map("ent_telefono_destinatario") @db.VarChar(15)
+  provincia            String?   @map("ent_provincia") @db.VarChar(60)
+  ciudad               String?   @map("ent_ciudad") @db.VarChar(60)
+  sector               String?   @map("ent_sector") @db.VarChar(80)
+  callePrincipal       String?   @map("ent_calle_principal") @db.VarChar(120)
+  calleSecundaria      String?   @map("ent_calle_secundaria") @db.VarChar(120)
+  numeroDomicilio      String?   @map("ent_numero_domicilio") @db.VarChar(20)
+  referencia           String?   @map("ent_referencia") @db.VarChar(250)
+  instruccion          String?   @map("ent_instruccion") @db.VarChar(500)
+  fechaReal            DateTime? @map("ent_fecha_real") @db.Timestamp(3)
+  pedido               Pedido    @relation(fields: [pedidoId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@map("entrega")
+}
+
+model Factura {
+  id                 String           @id @map("fac_numero") @db.VarChar(20)
+  pedidoId           String           @unique @map("ped_numero") @db.VarChar(15)
+  fecha              DateTime         @default(now()) @map("fac_fecha") @db.Timestamp(3)
+  identificacion     String           @map("fac_identificacion") @db.VarChar(13)
+  nombreRazonSocial  String           @map("fac_nombre_razon_social") @db.VarChar(150)
+  direccion          String           @map("fac_direccion") @db.VarChar(250)
+  correo             String?          @map("fac_correo") @db.VarChar(150)
+  telefono           String?          @map("fac_telefono") @db.VarChar(15)
+  subtotal           Decimal          @map("fac_subtotal") @db.Decimal(10, 2)
+  iva                Decimal          @map("fac_iva") @db.Decimal(10, 2)
+  total              Decimal          @map("fac_total") @db.Decimal(10, 2)
+  estado             String           @default("EMITIDA") @map("fac_estado") @db.VarChar(10)
+  pedido             Pedido           @relation(fields: [pedidoId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  detalleFacturaList DetalleFactura[]
+
+  @@map("factura")
+}
+
+model DetalleFactura {
+  facturaId      String   @map("fac_numero") @db.VarChar(20)
+  productoId     String   @map("prd_codigo") @db.VarChar(10)
+  cantidad       Int      @map("dfa_cantidad")
+  descripcion    String   @map("dfa_descripcion") @db.VarChar(150)
+  precioUnitario Decimal  @map("dfa_precio_unitario") @db.Decimal(10, 2)
+  subtotal       Decimal  @map("dfa_subtotal") @db.Decimal(10, 2)
+  porcentajeIva  Decimal  @map("dfa_porcentaje_iva") @db.Decimal(5, 2)
+  valorIva       Decimal  @map("dfa_valor_iva") @db.Decimal(10, 2)
+  factura        Factura  @relation(fields: [facturaId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  producto       Producto @relation(fields: [productoId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([facturaId, productoId])
+  @@index([productoId])
+  @@map("detalle_factura")
+}

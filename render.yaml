@@ -1,0 +1,33 @@
+services:
+  - type: web
+    name: violetta-floristeria-api
+    runtime: node
+    plan: free
+    region: oregon
+    branch: main
+    buildCommand: npm ci && npm run db:generate
+    startCommand: npm run db:deploy && npm run db:seed && npm start
+    healthCheckPath: /api/v1/salud
+    envVars:
+      - key: NODE_VERSION
+        value: 22.22.0
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        fromDatabase:
+          name: bdproductos-db
+          property: connectionString
+      - key: DATABASE_SCHEMA
+        value: violetta
+      - key: CORS_ORIGINS
+        value: https://estebansimbana.github.io
+      - key: DELIVERY_FEE
+        value: "3.50"
+      - key: IVA_PORCENTAJE
+        value: "0"
+      - key: SEED_ADMIN_EMAIL
+        value: administracion@violetta.example
+      - key: SEED_ADMIN_ID
+        value: "0000000001"
+      - key: SEED_ADMIN_PASSWORD
+        generateValue: true

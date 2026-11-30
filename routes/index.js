@@ -1,0 +1,23 @@
+import { Router } from 'express';
+import { authRoutes } from './auth.js';
+import { productRoutes } from './products.js';
+import { cartRoutes, addressRoutes } from './customer.js';
+import { orderRoutes, deliveryRoutes, invoiceRoutes } from './orders.js';
+import { componentRoutes, vendorRoutes, purchaseRoutes, inventoryRoutes } from './operations.js';
+import { adminRoutes } from './admin.js';
+import { health } from '../controllers/health.js';
+
+export const apiRoutes = Router();
+apiRoutes.get('/salud', health);
+apiRoutes.use('/auth', authRoutes);
+apiRoutes.use('/productos', productRoutes);
+apiRoutes.use('/carrito', cartRoutes);
+apiRoutes.use('/direcciones', addressRoutes);
+apiRoutes.use('/pedidos', orderRoutes);
+apiRoutes.use('/entregas', deliveryRoutes);
+apiRoutes.use('/facturas', invoiceRoutes);
+apiRoutes.use('/componentes', componentRoutes);
+apiRoutes.use('/proveedores', vendorRoutes);
+apiRoutes.use('/compras', purchaseRoutes);
+apiRoutes.use('/inventario', inventoryRoutes);
+apiRoutes.use('/admin', adminRoutes);

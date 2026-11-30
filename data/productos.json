@@ -1,0 +1,83 @@
+[
+  {
+    "id": 1,
+    "nombre": "Luz de Coral",
+    "descripcion": "Rosas coral, lisianthus y follaje suave en una composición cálida.",
+    "detalle": "Rosas · Lisianthus",
+    "precio": 48.0,
+    "categorias": [
+      "amor",
+      "gratitud"
+    ],
+    "imagen": "https://persaflores.com/cdn/shop/files/orangina-376912.jpg?v=1768145609",
+    "alt": "Arreglo de rosas coral y lisianthus blancos con follaje verde",
+    "crop": ""
+  },
+  {
+    "id": 2,
+    "nombre": "Mañana Bonita",
+    "descripcion": "Ranúnculos de colores y verdes frescos para celebrar días especiales.",
+    "detalle": "Ranúnculos · Eucalipto",
+    "precio": 42.0,
+    "categorias": [
+      "cumpleanos"
+    ],
+    "imagen": "assets/img/manana-bonita.jpg",
+    "alt": "Ranúnculos coral, amarillos y blancos con eucalipto en un jarrón de vidrio",
+    "crop": "crop-morning"
+  },
+  {
+    "id": 3,
+    "nombre": "Abrazo Blanco",
+    "descripcion": "Flores blancas y follaje sereno para acompañar con delicadeza.",
+    "detalle": "Lisianthus · Verdes",
+    "precio": 45.0,
+    "categorias": [
+      "gratitud",
+      "serenidad"
+    ],
+    "imagen": "https://d2j6dbq0eux0bg.cloudfront.net/images/82724768/3340219726.jpg",
+    "alt": "Bouquet de lisianthus blancos con eucalipto en florero de vidrio",
+    "crop": ""
+  },
+  {
+    "id": 4,
+    "nombre": "Violeta Eterna",
+    "descripcion": "Una mezcla elegante de tonos malva, crema y verde para un gesto romántico.",
+    "detalle": "Rosas · Claveles",
+    "precio": 52.0,
+    "categorias": [
+      "amor"
+    ],
+    "imagen": "https://www.sophiestems.com/_next/image?q=75&url=https%3A%2F%2Fflorist-images-prod.s3.us-east-1.amazonaws.com%2Fproducts%2Farpxqjiamqkoed0d15pncnyn%2F1777032734531-catalog-bf395-11ks-jl2fmr.webp&w=3840",
+    "alt": "Arreglo de rosas y claveles en tonos violeta y malva",
+    "crop": ""
+  },
+  {
+    "id": 5,
+    "nombre": "Día Feliz",
+    "descripcion": "Un arreglo luminoso y alegre pensado para cumpleaños y celebraciones.",
+    "detalle": "Rosas · Flores de temporada",
+    "precio": 39.5,
+    "categorias": [
+      "cumpleanos",
+      "gratitud"
+    ],
+    "imagen": "https://cdn1.1800flowers.com/wcsstore/Flowers/images/catalog/100551mv24bl19x.jpg",
+    "alt": "Ramo colorido de rosas para cumpleaños y celebraciones",
+    "crop": ""
+  },
+  {
+    "id": 6,
+    "nombre": "Calma",
+    "descripcion": "Blancos, verdes y tonos suaves para transmitir paz y cercanía.",
+    "detalle": "Lisianthus · Eucalipto",
+    "precio": 46.0,
+    "categorias": [
+      "serenidad"
+    ],
+    "imagen": "https://m-i1.fnp.com/images/pr/saudi-arabia/l/v20240520124919/white-lisianthus-roses-bouquet-with-eucalyptus-in-glass-vase_1.jpg",
+    "alt": "Arreglo sereno de flores blancas y eucalipto",
+    "crop": ""
+  }
+]

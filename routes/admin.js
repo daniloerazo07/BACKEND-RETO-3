@@ -1,0 +1,33 @@
+import { Router } from 'express';
+import { body } from 'express-validator';
+import * as admin from '../controllers/admin.js';
+import { adminList } from '../controllers/products.js';
+import { summary } from '../controllers/operations.js';
+import { allow, authenticated } from '../middleware/session.js';
+import { validated } from '../middleware/security.js';
+import { choice, registerFields } from '../validators/common.js';
+import { fail } from '../utils/http.js';
+
+export const adminRoutes = Router();
+adminRoutes.use(authenticated, allow('ADM', 'EMP'));
+adminRoutes.get('/resumen', summary);
+adminRoutes.get('/productos', adminList);
+adminRoutes.use(allow('ADM'));
+const roleFields = () => body('roles').isArray({ min: 1, max: 3 }).bail().custom(values =>
+  new Set(values).size === values.length && values.every(value => ['CLI', 'ADM', 'EMP'].includes(value))
+).withMessage('Selecciona entre uno y tres roles diferentes.');
+
+function validId(req, _res, next) {
+  if (!/^\d{10}$/.test(req.params.id)) fail(400, 'La cédula no es válida.');
+  next();
+}
+
+adminRoutes.get('/roles', admin.listRoles);
+adminRoutes.get('/usuarios', admin.listUsers);
+adminRoutes.post('/usuarios', ...validated(...registerFields(), roleFields()), admin.createUser);
+adminRoutes.patch('/usuarios/:id/estado', validId, ...validated(choice('estado', ['ACTIVO', 'INACTIVO', 'BLOQUEADO'])), admin.state);
+adminRoutes.put('/usuarios/:id/roles', validId, ...validated(roleFields()), admin.roles);
+adminRoutes.get('/tablas', admin.listTables);
+adminRoutes.get('/tablas/:tabla/meta', admin.meta);
+adminRoutes.get('/tablas/:tabla', admin.table);
+adminRoutes.get('/tablas/:tabla/:id', admin.row);
