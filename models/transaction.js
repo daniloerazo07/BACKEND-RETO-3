@@ -9,7 +9,7 @@ export async function transaction(operation) {
         isolationLevel: 'Serializable', maxWait: 5000, timeout: 12000
       });
     } catch (error) {
-      if (error.code !== 'P2034') throw error;
+      if (error.code !== 'P2034' && !(error.code === 'P2010' && ['40001', '40P01'].includes(error.meta?.code))) throw error;
     }
   }
   fail(409, 'La operación coincidió con otra actualización. Inténtalo de nuevo.');

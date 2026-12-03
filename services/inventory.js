@@ -1,3 +1,4 @@
+import { shelfDays } from '../utils/flowers.js';
 import * as inventory from '../models/inventory.js';
 import { transaction } from '../models/transaction.js';
 import { checkedMoney, money, today } from '../utils/domain.js';
@@ -18,7 +19,9 @@ export async function requirements(db, items) {
   const { components } = await inventory.inventorySnapshot(db, [...needs.keys()]);
   for (const [id, quantity] of needs) {
     if (components.get(id).disponible.lt(quantity)) {
-      fail(409, 'La cantidad supera la disponibilidad de la colección. Revisa tu carrito.');
+      const name = items.flatMap(item => item.producto.productoComponenteList)
+        .find(line => line.componenteId === id).componente.nombre;
+      fail(409, 'Stock vigente insuficiente de ' + name + '. Se requieren ' + quantity + ' y quedan ' + components.get(id).disponible + '.');
     }
   }
   return needs;
@@ -36,13 +39,15 @@ export async function consume(db, pedidoId, usuarioId) {
   const movements = [];
   for (const { componenteId, cantidad } of reservations) {
     if (snapshot.components.get(componenteId).deficit.gt(0)) {
-      fail(409, 'Hay reservas pendientes que superan el stock utilizable. Repón los componentes.');
+      const component = await inventory.component(db, componenteId);
+      fail(409, 'No se produjo: stock vigente insuficiente de ' + component.nombre + '. Revisa sus lotes y reservas.');
     }
     let pending = cantidad;
     const lots = snapshot.lots.filter(row => row.componenteId === componenteId && row.utilizable && row.saldo.gt(0));
     for (const lot of lots) {
       const quantity = pending.lt(lot.saldo) ? pending : lot.saldo;
-      movements.push({ loteId: lot.id, pedidoId, usuarioId, tipo: 'PRODUCCION', cantidad: quantity });
+      movements.push({ loteId: lot.id, pedidoId, usuarioId, tipo: 'PRODUCCION', cantidad: quantity,
+        motivo: 'Salida por venta e-commerce - Pedido #' + pedidoId });
       pending = pending.minus(quantity);
       if (pending.isZero()) break;
     }
@@ -55,7 +60,7 @@ export async function consume(db, pedidoId, usuarioId) {
 export async function stock() {
   const rows = await inventory.components();
   const snapshot = await inventory.inventorySnapshot(undefined, rows.map(row => row.id));
-  return rows.map(component => ({ ...component, stock: snapshot.components.get(component.id) }));
+  return rows.map(component => ({ ...component, diasVidaUtil: shelfDays(component), stock: snapshot.components.get(component.id) }));
 }
 
 export async function alerts() {
@@ -65,10 +70,21 @@ export async function alerts() {
   return {
     bajoMinimo: rows.filter(row => row.estado === 'A' && row.stock.disponible.lte(row.stockMinimo)),
     deficit: rows.filter(row => row.stock.deficit.gt(0)),
-    vencidos: snapshot.lots.filter(row => row.saldo.gt(0) && row.fechaCaducidad && row.fechaCaducidad <= new Date(date)),
-    proximos: snapshot.lots.filter(row => row.saldo.gt(0) && row.fechaCaducidad > new Date(date) && row.fechaCaducidad <= near)
+    vencidos: snapshot.lots.filter(row => row.saldo.gt(0) && row.fechaCaducidad && row.fechaCaducidad < new Date(date)),
+    proximos: snapshot.lots.filter(row => row.saldo.gt(0) && row.fechaCaducidad >= new Date(date) && row.fechaCaducidad <= near)
   };
 }
+
+export async function expireStock(db, usuarioId, componentIds) {
+  const cutoff = today();
+  const { lots } = await inventory.inventorySnapshot(db, componentIds);
+  const movements = lots.filter(lot => lot.fechaCaducidad && lot.fechaCaducidad < cutoff && lot.saldo.gt(0))
+    .map(lot => ({ loteId: lot.id, usuarioId, tipo: 'CADUCIDAD', cantidad: lot.saldo, motivo: 'Salida por caducidad' }));
+  if (movements.length) await inventory.addMovements(db, movements);
+  return movements.length;
+}
+
+export const processExpired = usuarioId => transaction(db => expireStock(db, usuarioId));
 
 export function editComponent(id, input) {
   return transaction(async db => {
@@ -92,9 +108,6 @@ export function adjust(usuarioId, { loteId, tipo, cantidad, motivo }) {
     const component = await inventory.component(db, lot.componenteId);
     if (component.unidad !== 'METRO' && !Number.isInteger(cantidad)) {
       fail(400, 'La unidad de este componente requiere una cantidad entera.');
-    }
-    if (tipo === 'CADUCIDAD' && (!lot.fechaCaducidad || lot.fechaCaducidad > today())) {
-      fail(409, 'El lote aún está utilizable por fecha.');
     }
     const snapshot = await inventory.inventorySnapshot(db, [lot.componenteId]);
     const balance = snapshot.lots.find(row => row.id === loteId).saldo;

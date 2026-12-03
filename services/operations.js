@@ -1,7 +1,9 @@
+import { expireStock } from './inventory.js';
+import { expirationDate } from '../utils/flowers.js';
 import * as operation from '../models/operations.js';
 import * as inventory from '../models/inventory.js';
 import { transaction } from '../models/transaction.js';
-import { calendarDate, checkedMoney, code, sum, today } from '../utils/domain.js';
+import { calendarDate, checkedMoney, code, money, sum, today } from '../utils/domain.js';
 import { fail } from '../utils/http.js';
 
 export function vendorComponents(id, ids) {
@@ -44,9 +46,9 @@ export function purchase(usuarioId, { proveedorId, numeroDocumento, fecha, obser
         if (component.unidad !== 'METRO' && !Number.isInteger(cantidad)) {
           fail(400, 'Uno de los componentes requiere cantidades enteras.');
         }
-        const expiration = fechaCaducidad ? calendarDate(fechaCaducidad) : null;
-        if ((component.perecible === 'S' && !expiration) || (expiration && expiration <= received)) {
-          fail(400, 'La caducidad del lote debe ser posterior a su ingreso.');
+        const expiration = expirationDate(component, received);
+        if (fechaCaducidad && calendarDate(fechaCaducidad).valueOf() !== expiration?.valueOf()) {
+          fail(400, 'La caducidad se calcula automáticamente según el componente y la fecha de ingreso.');
         }
         lots.push({
           id, fechaIngreso: received, fechaCaducidad: expiration, observacion,
@@ -58,9 +60,86 @@ export function purchase(usuarioId, { proveedorId, numeroDocumento, fecha, obser
         loteList: { create: lots }
       });
     }
-    return operation.createPurchase(db, {
+    const purchase = await operation.createPurchase(db, {
       id: code('COM'), proveedorId, usuarioId, fecha: received, numeroDocumento: numeroDocumento || null, observacion,
       detalleCompraList: { create }
     });
+    if (received < today()) await expireStock(db, usuarioId, ids);
+    return purchase;
+  });
+}
+
+const receiptReason = id => 'Corrección de recepción #' + id;
+const voidReason = id => 'Anulación de recepción #' + id;
+
+function received(lot, id) {
+  return sum(lot.movimientoInventarioList.map(row => {
+    if (row.tipo === 'COMPRA') return row.cantidad;
+    if (row.motivo !== receiptReason(id)) return 0;
+    return row.tipo === 'AJUSTE_POSITIVO' ? row.cantidad : row.cantidad.negated();
+  }));
+}
+
+export function purchaseDto(record) {
+  return { ...record, detalleCompraList: record.detalleCompraList.map(line => ({
+    ...line, loteList: line.loteList.map(({ movimientoInventarioList, ...lot }) => ({
+      ...lot, cantidadRecibida: received({ movimientoInventarioList }, record.id)
+    }))
+  })) };
+}
+
+export function revisePurchase(id, usuarioId, input) {
+  return transaction(async db => {
+    const purchase = await operation.purchase(id, db);
+    if (!purchase) fail(404, 'La recepción no existe.');
+    if (purchase.estado === 'ANULADA' && (input.proveedorId && input.proveedorId !== purchase.proveedorId
+      || input.estado === 'REGISTRADA' || input.lotes?.length)) fail(409, 'La recepción ya fue anulada.');
+    const providerId = input.proveedorId ?? purchase.proveedorId;
+    if (providerId !== purchase.proveedorId) {
+      const provider = await operation.vendor(db, providerId);
+      const allowed = new Set(provider?.proveedorComponenteList.filter(row => row.estado === 'A').map(row => row.componenteId));
+      if (provider?.estado !== 'A' || purchase.detalleCompraList.some(line => !allowed.has(line.componenteId))) {
+        fail(409, 'El proveedor debe estar habilitado para todos los componentes de la recepción.');
+      }
+    }
+    const voiding = input.estado === 'ANULADA' && purchase.estado !== 'ANULADA';
+    const edits = new Map((input.lotes ?? []).map(lot => [lot.id, lot.cantidad]));
+    if (edits.size !== (input.lotes?.length ?? 0)) fail(400, 'No repitas lotes en la corrección.');
+    const ids = purchase.detalleCompraList.map(line => line.componenteId);
+    const stock = await inventory.inventorySnapshot(db, ids);
+    const balances = new Map(stock.lots.map(lot => [lot.id, lot]));
+    const movements = [];
+    for (const line of purchase.detalleCompraList) {
+      let total = sum([]);
+      let usableChange = sum([]);
+      for (const lot of line.loteList) {
+        const original = received(lot, id);
+        const wanted = edits.get(lot.id) ?? original;
+        if (edits.has(lot.id) && line.componente.unidad !== 'METRO' && !Number.isInteger(wanted)) {
+          fail(400, 'La unidad de ' + line.componente.nombre + ' requiere cantidades enteras.');
+        }
+        edits.delete(lot.id);
+        total = total.plus(wanted);
+        const delta = voiding ? original.negated() : money(wanted).minus(original);
+        if (delta.isZero()) continue;
+        const balance = balances.get(lot.id);
+        if (balance.saldo.plus(delta).lt(0)) fail(409, 'El lote ' + lot.id + ' ya tuvo salidas. El saldo sería negativo.');
+        if (balance.utilizable) usableChange = usableChange.plus(delta);
+        movements.push({ usuarioId, loteId: lot.id, tipo: delta.gt(0) ? 'AJUSTE_POSITIVO' : 'AJUSTE_NEGATIVO',
+          cantidad: delta.abs(), motivo: voiding ? voidReason(id) : receiptReason(id) });
+      }
+      const balance = stock.components.get(line.componenteId);
+      if (usableChange.lt(0) && balance.utilizable.plus(usableChange).lt(balance.reservado)) {
+        fail(409, 'Esa cantidad ya está comprometida en pedidos de ' + line.componente.nombre + '.');
+      }
+      if (!voiding && !total.eq(line.cantidad)) {
+        await db.detalleCompra.update({ where: { compraId_componenteId: { compraId: id, componenteId: line.componenteId } },
+          data: { cantidad: checkedMoney(total) } });
+      }
+    }
+    if (edits.size) fail(400, 'Selecciona únicamente lotes de esta recepción.');
+    if (movements.length) await inventory.addMovements(db, movements);
+    await db.compra.update({ where: { id }, data: { proveedorId: providerId, observacion: input.observacion, estado: input.estado } });
+    return purchaseDto(await operation.purchase(id, db));
   });
 }

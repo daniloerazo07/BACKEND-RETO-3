@@ -1,15 +1,12 @@
-import { readFileSync } from 'node:fs';
+import { catalogMetadata, setOccasions } from './options.js';
 import * as products from '../models/products.js';
 import { findComponents, inventorySnapshot } from '../models/inventory.js';
 import { transaction } from '../models/transaction.js';
 import { amount } from '../utils/domain.js';
 import { fail, pageResponse } from '../utils/http.js';
 
-const originals = JSON.parse(readFileSync(new URL('../data/productos.json', import.meta.url)));
-const metadata = new Map(originals.map(row => ['PRD' + String(row.id).padStart(3, '0'), row]));
-
-export function productDto({ productoComponenteList: recipe, ...product }, stock, internal = false) {
-  const original = metadata.get(product.id);
+export function productDto({ productoComponenteList: recipe, ...product }, stock, metadata, internal = false) {
+  const original = metadata.productos[product.id];
   let available = 0;
   if (product.estado === 'A' && recipe.length && recipe.every(row => row.componente.estado === 'A')) {
     available = Math.min(99999, ...recipe.map(row => stock.get(row.componenteId)?.disponible.div(row.cantidad).floor().toNumber() ?? 0));
@@ -38,7 +35,8 @@ export async function catalog(page, query, internal = false) {
   };
   const [rows, total] = await products.listProducts(where, page);
   const { components } = await inventorySnapshot(undefined, componentIds(rows));
-  return pageResponse(rows.map(row => productDto(row, components, internal)), total, page);
+  const metadata = await catalogMetadata();
+  return pageResponse(rows.map(row => productDto(row, components, metadata, internal)), total, page);
 }
 
 function componentIds(rows) {
@@ -49,7 +47,7 @@ export async function publicProduct(id) {
   const row = await products.findProduct(id);
   if (row?.estado !== 'A') fail(404, 'El arreglo no está disponible.');
   const { components } = await inventorySnapshot(undefined, componentIds([row]));
-  return productDto(row, components);
+  return productDto(row, components, await catalogMetadata());
 }
 
 async function validateRecipe(db, recipe) {
@@ -66,16 +64,17 @@ async function validateRecipe(db, recipe) {
   }
 }
 
-export function create({ receta, ...data }) {
+export function create({ receta, categorias, ...data }) {
   return transaction(async db => {
     await validateRecipe(db, receta);
     const row = await products.createProduct(db, data, receta);
+    if (categorias?.length) await setOccasions(db, row.id, categorias);
     const { components } = await inventorySnapshot(db, componentIds([row]));
-    return productDto(row, components, true);
+    return productDto(row, components, await catalogMetadata(db), true);
   });
 }
 
-export function edit(id, data) {
+export function edit(id, { categorias, ...data }) {
   return transaction(async db => {
     const previous = await products.findProduct(id, db);
     if (!previous) fail(404, 'El arreglo no existe.');
@@ -84,8 +83,9 @@ export function edit(id, data) {
       fail(409, 'Activa los componentes de la receta antes de publicar el arreglo.');
     }
     const row = await products.updateProduct(db, id, data);
+    if (categorias) await setOccasions(db, id, categorias);
     const { components } = await inventorySnapshot(db, componentIds([row]));
-    return productDto(row, components, true);
+    return productDto(row, components, await catalogMetadata(db), true);
   });
 }
 
@@ -98,6 +98,6 @@ export function recipe(id, lines) {
     await validateRecipe(db, lines);
     const row = await products.replaceRecipe(db, id, lines);
     const { components } = await inventorySnapshot(db, componentIds([row]));
-    return productDto(row, components, true);
+    return productDto(row, components, await catalogMetadata(db), true);
   });
 }

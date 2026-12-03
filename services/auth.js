@@ -1,41 +1,43 @@
 import { createHash, randomBytes } from 'node:crypto';
+import { readDocument, updateDocument } from '../models/documents.js';
 import bcrypt from 'bcryptjs';
 import { createUser, findCredentials, userDto } from '../models/users.js';
 import { fail } from '../utils/http.js';
 
-const lifetime = 2 * 60 * 60 * 1000;
-const maximumSessions = 5000;
-const sessions = new Map();
+const lifetime = 365 * 24 * 60 * 60 * 1000;
 const dummyHash = bcrypt.hash(randomBytes(32).toString('base64url'), 12);
-const expires = setInterval(() => {
-  for (const [key, session] of sessions) {
-    if (session.expires <= Date.now()) sessions.delete(key);
-  }
-}, 60_000);
-expires.unref();
-
 const digest = token => createHash('sha256').update(token).digest('hex');
+const valid = token => typeof token === 'string' && /^[\w-]{43}$/.test(token);
 
-export function openSession(userId) {
-  if (sessions.size >= maximumSessions) fail(503, 'Inténtalo nuevamente en unos minutos.');
+export async function openSession(userId, previous) {
   const token = randomBytes(32).toString('base64url');
-  sessions.set(digest(token), { userId, expires: Date.now() + lifetime });
+  const now = Date.now();
+  await updateDocument('sesiones', {}, sessions => {
+    for (const [key, session] of Object.entries(sessions)) {
+      if (session.expires <= now) delete sessions[key];
+    }
+    if (valid(previous)) delete sessions[digest(previous)];
+    sessions[digest(token)] = { userId, expires: now + lifetime };
+    return true;
+  });
   return { token, lifetime };
 }
 
-export function getSession(token) {
-  if (!token || !/^[\w-]{43}$/.test(token)) return undefined;
-  const key = digest(token);
-  const session = sessions.get(key);
-  if (session?.expires <= Date.now()) {
-    sessions.delete(key);
-    return undefined;
-  }
-  return session;
+export async function getSession(token) {
+  if (!valid(token)) return undefined;
+  const sessions = await readDocument('sesiones');
+  const session = sessions?.[digest(token)];
+  return session?.expires > Date.now() ? session : undefined;
 }
 
-export function revokeSession(token) {
-  if (token) sessions.delete(digest(token));
+export async function revokeSession(token) {
+  if (!valid(token)) return;
+  await updateDocument('sesiones', {}, sessions => {
+    const key = digest(token);
+    if (!sessions[key]) return false;
+    delete sessions[key];
+    return true;
+  });
 }
 
 export async function register(input) {

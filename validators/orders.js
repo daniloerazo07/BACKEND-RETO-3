@@ -4,7 +4,7 @@ import {
 } from './common.js';
 import { fail } from '../utils/http.js';
 
-export const methods = ['EFECTIVO', 'TRANSFERENCIA', 'TARJETA'];
+export const methods = ['TARJETA'];
 export const timeSlots = ['MANANA', 'TARDE', 'NOCHE'];
 const deliveryFields = new Set([
   'tipo', 'fechaProgramada', 'franja', 'instruccion', 'direccionId', 'nombreDestinatario', 'telefonoDestinatario'
@@ -14,7 +14,7 @@ export const checkoutFields = () => [
   choice('metodoPago', methods), text('observacion', 0, 500, true),
   body('entrega').isObject({ strict: true }).bail().custom(value => Object.keys(value).every(key => deliveryFields.has(key)))
     .withMessage('Revisa los campos de entrega.'),
-  choice('entrega.tipo', ['DOMICILIO', 'RETIRO']), dateField('entrega.fechaProgramada'),
+  choice('entrega.tipo', ['DOMICILIO']), dateField('entrega.fechaProgramada'),
   choice('entrega.franja', timeSlots).optional(), text('entrega.instruccion', 0, 500, true),
   integer('entrega.direccionId', 2147483647).optional(), text('entrega.nombreDestinatario', 1, 100, true),
   text('entrega.telefonoDestinatario', 7, 15, true).matches(telephonePattern).withMessage('Ingresa un teléfono válido.'),

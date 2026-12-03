@@ -1,9 +1,11 @@
+import { addressLocation } from './destinations.js';
 import * as addresses from '../models/addresses.js';
 import * as cart from '../models/cart.js';
 import { inventorySnapshot } from '../models/inventory.js';
 import { findProduct } from '../models/products.js';
 import { transaction } from '../models/transaction.js';
 import { env } from '../config/env.js';
+import { catalogMetadata } from './options.js';
 import { productDto } from './products.js';
 import { requirements } from './inventory.js';
 import { amount, money, sum } from '../utils/domain.js';
@@ -13,9 +15,10 @@ export async function getCart(usuarioId, db) {
   const rows = await cart.lines(usuarioId, db);
   const ids = [...new Set(rows.flatMap(row => row.producto.productoComponenteList.map(line => line.componenteId)))];
   const { components } = await inventorySnapshot(db, ids);
+  const metadata = await catalogMetadata(db);
   const items = rows.map(row => {
     const price = row.producto.precio.times(row.cantidad);
-    const product = productDto(row.producto, components);
+    const product = productDto(row.producto, components, metadata);
     return { producto: product, cantidad: row.cantidad, totalLinea: amount(price) };
   });
   const subtotal = sum(rows.map(row => row.producto.precio.times(row.cantidad)));
@@ -53,7 +56,11 @@ export function removeCart(usuarioId, productoId) {
 
 export function saveAddress(usuarioId, id, input) {
   return transaction(async db => {
-    if (id && !await addresses.active(db, usuarioId, id)) fail(404, 'La dirección no existe.');
+    const current = id && await addresses.active(db, usuarioId, id);
+    if (id && !current) fail(404, 'La dirección no existe.');
+    if (!current || current.provincia !== input.provincia || current.ciudad !== input.ciudad) {
+      Object.assign(input, await addressLocation(db, input.provincia, input.ciudad));
+    }
     if (input.principal === 'S') await addresses.deselect(db, usuarioId);
     return id ? addresses.update(db, id, input) : addresses.create(db, usuarioId, input);
   });

@@ -5,7 +5,8 @@ import { adminList } from '../controllers/products.js';
 import { summary } from '../controllers/operations.js';
 import { allow, authenticated } from '../middleware/session.js';
 import { validated } from '../middleware/security.js';
-import { choice, registerFields } from '../validators/common.js';
+import { createCity } from '../controllers/customer.js';
+import { choice, registerFields, text } from '../validators/common.js';
 import { fail } from '../utils/http.js';
 
 export const adminRoutes = Router();
@@ -22,6 +23,7 @@ function validId(req, _res, next) {
   next();
 }
 
+adminRoutes.post('/ciudades', ...validated(text('provincia', 1, 60), text('ciudad', 1, 60)), createCity);
 adminRoutes.get('/roles', admin.listRoles);
 adminRoutes.get('/usuarios', admin.listUsers);
 adminRoutes.post('/usuarios', ...validated(...registerFields(), roleFields()), admin.createUser);

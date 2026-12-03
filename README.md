@@ -46,22 +46,61 @@ Comprueba PostgreSQL en [localhost:5050/api/v1/salud](http://localhost:5050/api/
 | Servicios y modelos | `services/`, `models/` | Coordinan las reglas de negocio y la persistencia con Prisma. |
 | Esquema y carga inicial | `prisma/`, `data/productos.json` | Modelos, migraciones, seed y catálogo inicial. |
 
-| Área | Tablas |
+## Del lote a la entrega
+
+1. En **Compras y recepción**, el personal elige un proveedor, uno de sus componentes y la cantidad recibida. Puede indicar el código del lote o dejar que la API lo genere. El ingreso crea el detalle de compra, el lote y su entrada en Kardex en una transacción.
+2. En **Arreglos**, el administrador registra el precio, las ocasiones y la receta. La tienda calcula cuántos arreglos puede fabricar con los componentes disponibles y sus reservas.
+3. Un cliente autenticado agrega el arreglo, elige su domicilio, destinatario, fecha y franja y pulsa **Pagar**. La API calcula el total, registra el pago académico confirmado, reserva los componentes, guarda una copia de la dirección y vacía el carrito. El mismo `Idempotency-Key` recupera el pedido si se repite la solicitud. El formulario solicita únicamente datos de entrega.
+4. En **Pedidos y producción**, el personal marca **En preparación**. La misma transacción consume las reservas por lote, escribe `Salida por venta e-commerce - Pedido #<número>` y emite la factura del pedido pagado. **Ver orden de producción** muestra los componentes y los lotes efectivamente consumidos. Una falta de existencias identifica el componente y permite reintentar tras reponerlo.
+5. El personal marca **Listo para entrega** y **Enviado**. El cliente abre **Mi cuenta → Mis pedidos** y pulsa **Confirmar que recibí mi pedido**. El personal también puede registrar la entrega. Ambas acciones conservan una sola fecha efectiva y un solo evento final en el historial.
+6. Para demostrar entregas independientes, un mismo cliente puede hacer tres pedidos, cada uno con su dirección. Editar luego su libreta conserva las direcciones que figuraban en esos pedidos.
+
+### Inventario y permisos de edición
+
+| Regla | Aplicación |
 |---|---|
-| Cuentas | `usuario`, `rol`, `usuario_rol`, `direccion` |
-| Catálogo | `producto`, `componente`, `producto_componente` |
-| Compras | `proveedor`, `proveedor_componente`, `compra`, `detalle_compra` |
-| Inventario | `lote`, `movimiento_inventario`, `reserva_inventario` |
-| Pedido | `detalle_carrito`, `pedido`, `detalle_pedido`, `historial_estado_pedido` |
-| Pago, entrega y factura | `pago`, `entrega`, `factura`, `detalle_factura` |
+| Flores y follaje | 5 días para tulipanes, hortensias, peonías y ranúnculos. 6 para girasoles y gerberas. 7 para rosas y lirios. 8 para claveles, crisantemos, alstroemerias y follajes. La regla académica asigna 5 días a otras flores, entre ellas lisianthus y flores de temporada. |
+| Vigencia | El lote se puede usar durante su fecha de vencimiento en Ecuador continental. A partir del día siguiente se da de baja el saldo positivo. Para lotes históricos se toma la fecha más temprana entre la registrada y el tope de la especie. La fecha originalmente registrada sigue disponible. |
+| Salidas | Para perecibles se consume primero lo que antes vence (FEFO). Para insumos sin vencimiento se sigue la fecha de ingreso. Los empates se resuelven por código. |
+| Caducidad | La recepción retroactiva y la consulta operativa de inventario procesan caducidades. El botón **Procesar caducidades** permite repetir la revisión. La salida `Salida por caducidad` deja el saldo en cero y conserva el lote. |
+| Lotes y Kardex | El formulario de notas edita `lot_observacion` en el lote y usa el campo libre `mov_referencia` en el Kardex. El pedido vinculado, el motivo, el tipo, la cantidad y la fecha del movimiento se conservan. |
+| Compras | Se pueden corregir proveedor habilitado, cantidades por lote, estado y observaciones. Los cambios de cantidad crean ajustes compensatorios. Anular una compra requiere saldo suficiente y respeta las reservas activas. |
+| Factura e historial | Anular cambia la factura a `ANULADA`. Los eventos de historial se consultan en modo de lectura. |
 
-El MER mantiene 8 claves primarias compuestas y 30 relaciones foráneas. Las migraciones aplican restricciones de dominio, índices y unicidad. El seed crea roles, el administrador inicial, los seis arreglos, sus recetas y lotes de demostración. Se puede ejecutar otra vez y conserva precios, contraseñas y movimientos ya registrados.
+## Correspondencia entre tablas y secciones
 
-El carrito reside en PostgreSQL y pertenece al cliente autenticado. El checkout reúne pedido, líneas, pago, entrega e historial en una transacción serializable. Puede repetirse con el mismo `Idempotency-Key` para recuperar el pedido tras una interrupción de red. El precio histórico se conserva en el detalle. La disponibilidad resulta de movimientos, caducidad y reservas. La preparación consume primero los lotes utilizables con caducidad más cercana. Las bajas del catálogo conservan referencias históricas.
+El rol administrador tiene una sección dinámica por cada una de las 22 tablas de negocio. Cada sección ofrece consulta paginada, filtros y selectores de claves foráneas alimentados por la API. Las operaciones sobre pedidos, facturas, compras y reservas se ejecutan a través de sus servicios para mantener consistentes los registros relacionados.
+
+| Tabla PostgreSQL | Sección de Administración | Operación principal |
+|---|---|---|
+| `usuario` | Usuarios | Crear personal y gestionar el estado de una cuenta |
+| `rol` | Roles | Consultar los roles configurados |
+| `usuario_rol` | Asignación de roles | Asignar roles a una cuenta |
+| `direccion` | Direcciones y ciudades | Consultar direcciones y administrar cobertura |
+| `producto` | Arreglos | Crear, editar o desactivar un arreglo |
+| `componente` | Componentes e inventario | Gestionar insumos y consultar saldos |
+| `producto_componente` | Recetas | Editar componentes y cantidades de un arreglo |
+| `proveedor` | Proveedores | Registrar y actualizar proveedores |
+| `proveedor_componente` | Insumos por proveedor | Gestionar las asociaciones habilitadas |
+| `compra` | Compras y recepción | Registrar, corregir o anular una recepción |
+| `detalle_compra` | Detalles de compra | Consultar líneas y corregir cantidades por recepción |
+| `lote` | Lotes y caducidad | Consultar vigencia, procesar vencimientos y anotar |
+| `movimiento_inventario` | Kardex | Consultar entradas y salidas, registrar ajustes y anotar |
+| `reserva_inventario` | Reservas de stock | Consultar reservas activas, consumidas o liberadas |
+| `detalle_carrito` | Carritos | Consultar líneas del carrito persistente |
+| `pedido` | Pedidos y producción | Consultar la orden de producción y avanzar el pedido |
+| `detalle_pedido` | Arreglos por pedido | Consultar cantidades y precios históricos |
+| `historial_estado_pedido` | Historial de pedidos | Consultar los eventos inmutables |
+| `pago` | Pagos | Consultar los intentos y sus resultados |
+| `entrega` | Entregas | Consultar destino, programación y fecha efectiva |
+| `factura` | Facturas | Consultar y anular comprobantes académicos |
+| `detalle_factura` | Detalles de factura | Consultar las líneas y totales emitidos |
+
+El esquema conserva sus 8 claves primarias compuestas y 30 relaciones foráneas. Las sesiones, los destinos de las 24 provincias y los metadatos de ocasiones usan documentos privados de la misma base mediante la API de objetos grandes de PostgreSQL. La propiedad del documento se comprueba mediante su identificador de aplicación y esquema antes de actualizarlo. Las escrituras concurrentes del mismo documento se coordinan con un bloqueo transaccional. Las direcciones reales y sus copias de entrega siguen en `direccion` y `entrega`. Para respaldar todo el despliegue, el volcado debe incluir los objetos grandes.
 
 ## Autenticación y permisos
 
-La indicación del docente confirmada para esta entrega permite usar **sesiones de servidor** en el criterio 5. Desde GitHub Pages el cliente guarda en memoria un identificador opaco y lo envía en `Authorization: Bearer`. Cada solicitud protegida comprueba la sesión, el estado de la cuenta y sus roles vigentes. Las sesiones vencen a las dos horas y se revocan al cerrar sesión. Si el servidor reinicia, el usuario puede iniciar sesión y recuperar su carrito desde PostgreSQL.
+Para el criterio de autenticación, el docente indicó sesiones de servidor con identificador opaco. La API almacena su huella en PostgreSQL. El navegador envía la cookie HTTP-only con `credentials: 'include'` y consulta `GET /auth/me` al recargar. En producción la cookie usa `Secure`, `SameSite=None`, `Partitioned` y prefijo `__Host-`. El cierre de sesión revoca el identificador en PostgreSQL. La cookie tiene una vigencia máxima de un año y las sesiones sobreviven a reinicios de Render.
 
 El registro público asigna `CLI` y concede acceso a recursos propios. El rol `EMP` atiende operaciones. El rol `ADM` administra usuarios, catálogo y las consultas autorizadas. La API aplica bcrypt, validación y sanitización de datos, límite de peticiones, Helmet, CORS con lista explícita y transacciones para operaciones relacionadas.
 
@@ -73,20 +112,23 @@ Prefijo recomendado `/api/v1`. También está disponible `/api`. En POST, PUT, P
 |---|---|---|
 | Salud | GET `/salud` | Público |
 | Cuenta | POST `/auth/register`, `/auth/login`, `/auth/logout` y GET `/auth/me` | Cuenta propia para consultar la identidad |
+| Destinos y opciones | GET `/destinos` y `/opciones`. POST `/admin/ciudades` | Consulta pública y alta administrativa |
 | Catálogo | GET `/productos`, `/productos/:id`, `/productos/:id/disponibilidad` | Público |
 | Arreglos | POST `/productos`, PUT y DELETE `/productos/:id`, PUT `/productos/:id/receta` | ADMINISTRADOR |
 | Direcciones | GET y POST `/direcciones`, PUT y DELETE `/direcciones/:id` | CLIENTE propietario |
 | Carrito | GET y DELETE `/carrito`, POST `/carrito/items`, PUT y DELETE `/carrito/items/:productoId` | CLIENTE propietario |
 | Pedidos | POST `/pedidos`, GET `/pedidos/mis-pedidos` | CLIENTE propietario |
 | Seguimiento | GET `/pedidos/:id`, `/pedidos/:id/historial`, `/pedidos/:id/entrega` y PATCH `/pedidos/:id/cancelar` | Propietario o personal |
+| Recepción del cliente | PATCH `/pedidos/:id/recibir` | CLIENTE propietario del pedido enviado |
+| Orden de producción | GET `/pedidos/:id/produccion` | EMPLEADO o ADMINISTRADOR |
 | Operación | GET `/pedidos` y PATCH `/pedidos/:id/estado` | EMPLEADO o ADMINISTRADOR |
 | Pagos | POST `/pedidos/:id/pagos` y PATCH `/pedidos/:id/pagos/:pagoId/referencia` | CLIENTE propietario |
-| Verificación | PATCH `/pedidos/:id/pagos/:pagoId/confirmar` o `/rechazar` | EMPLEADO o ADMINISTRADOR |
-| Entregas y comprobantes | GET `/entregas` y `/facturas`, POST `/pedidos/:id/factura` | EMPLEADO o ADMINISTRADOR |
+| Verificación de intentos históricos | PATCH `/pedidos/:id/pagos/:pagoId/confirmar` o `/rechazar` | EMPLEADO o ADMINISTRADOR |
+| Entregas y comprobantes | GET `/entregas` y `/facturas`, POST `/pedidos/:id/factura` y PATCH `/facturas/:id/anular` | EMPLEADO o ADMINISTRADOR |
 | Consulta de comprobante | GET `/pedidos/:id/factura` o `/facturas/:id` | Propietario o personal |
 | Inventario | GET `/componentes`, `/inventario/lotes`, `/inventario/movimientos`, `/inventario/reservas` y `/inventario/alertas` | EMPLEADO o ADMINISTRADOR |
-| Ajustes | POST `/inventario/ajustes` y PATCH `/inventario/lotes/:id/estado` | EMPLEADO o ADMINISTRADOR |
-| Compras y proveedores | GET y POST `/compras`, GET `/compras/:id`, GET y POST `/proveedores`, PUT `/proveedores/:id/componentes` | EMPLEADO o ADMINISTRADOR |
+| Ajustes | POST `/inventario/ajustes` y `/inventario/caducidades`. PATCH `/inventario/lotes/:id/observacion` y `/inventario/movimientos/:id/observacion` | EMPLEADO o ADMINISTRADOR |
+| Compras y proveedores | GET y POST `/compras`, GET y PATCH `/compras/:id`, GET y POST `/proveedores`, PUT `/proveedores/:id/componentes` | EMPLEADO o ADMINISTRADOR |
 | Mantenimiento | POST `/componentes`, PUT y DELETE `/componentes/:id`, DELETE `/proveedores/:id` | ADMINISTRADOR |
 | Panel operativo | GET `/admin/resumen` y `/admin/productos` | EMPLEADO o ADMINISTRADOR |
 | Roles | GET `/admin/roles`, GET y POST `/admin/usuarios`, PATCH `/admin/usuarios/:id/estado`, PUT `/admin/usuarios/:id/roles` | ADMINISTRADOR |
@@ -102,6 +144,6 @@ También puedes usar `pruebas.http` en Visual Studio Code.
 
 ## Render
 
-Conecta el repositorio del backend con la rama `main`. Los comandos del servicio son `npm ci && npm run db:generate` para compilar y `npm run db:deploy && npm run db:seed && npm start` para iniciar. `render.yaml` documenta el servicio y referencia la conexión privada a PostgreSQL.
+Conecta el repositorio del backend con la rama `main`. Los comandos del servicio son `npm ci && npm run db:generate` para compilar y `npm run db:seed && npm start` para iniciar sobre el esquema existente. `render.yaml` documenta el servicio y referencia la conexión privada a PostgreSQL.
 
 El origen de Pages autorizado es `https://estebansimbana.github.io`. Render usa el esquema `violetta` de la instancia PostgreSQL disponible en el proyecto y comprueba `/api/v1/salud`. Usa la configuración privada de Render para las credenciales.

@@ -26,9 +26,12 @@ export async function deactivateVendor(req, res) {
 
 export const stockAlerts = async (_req, res) => res.json({ data: await inventory.alerts() });
 export const adjust = async (req, res) => res.status(201).json({ data: await inventory.adjust(req.user.id, req.input) });
-export const changeLot = async (req, res) => res.json({ data: await transaction(
-  db => models.updateLot(db, req.params.id, req.input.estado)
-) });
+export const noteLot = async (req, res) => res.json({ data: await transaction(db =>
+  db.lote.update({ where: { id: req.params.id }, data: { observacion: req.input.observacion } })) });
+export const noteMovement = async (req, res) => res.json({ data: await transaction(db =>
+  db.movimientoInventario.update({ where: { id: Number(req.params.id) }, data: { referencia: req.input.observacion } })) });
+export const expirations = async (req, res) => res.json({ data: { lotes: await inventory.processExpired(req.user.id) } });
+export const revisePurchase = async (req, res) => res.json({ data: await operations.revisePurchase(req.params.id, req.user.id, req.input) });
 
 export async function lots(req, res) {
   const page = paginate(req.query);
@@ -67,14 +70,14 @@ export async function reservations(req, res) {
 export async function purchases(req, res) {
   const page = paginate(req.query);
   const [rows, total] = await repository.purchases(page);
-  res.json(pageResponse(rows, total, page));
+  res.json(pageResponse(rows.map(operations.purchaseDto), total, page));
 }
 export async function readPurchase(req, res) {
   const data = await repository.purchase(req.params.id);
   if (!data) fail(404, 'La recepción no existe.');
-  res.json({ data });
+  res.json({ data: operations.purchaseDto(data) });
 }
 export async function createPurchase(req, res) {
   const data = await operations.purchase(req.user.id, req.input);
-  res.location(req.baseUrl + '/' + data.id).status(201).json({ data });
+  res.location(req.baseUrl + '/' + data.id).status(201).json({ data: operations.purchaseDto(data) });
 }

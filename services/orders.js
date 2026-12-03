@@ -3,7 +3,7 @@ import { env } from '../config/env.js';
 import * as orders from '../models/orders.js';
 import * as cart from '../models/cart.js';
 import { active as activeAddress } from '../models/addresses.js';
-import { updateReservations } from '../models/inventory.js';
+import { inventorySnapshot, updateReservations } from '../models/inventory.js';
 import { transaction } from '../models/transaction.js';
 import { requirements, reserveForOrder, consume } from './inventory.js';
 import { amount, calendarDate, checkedMoney, code, money, sum, today } from '../utils/domain.js';
@@ -74,7 +74,7 @@ async function deliveryData(db, usuarioId, input) {
     tipo: input.tipo, fechaProgramada, franja: input.franja,
     instruccion: input.instruccion
   };
-  if (input.tipo === 'RETIRO') return delivery;
+  if (input.tipo !== 'DOMICILIO') fail(400, 'Selecciona entrega a domicilio.');
   if (!input.direccionId || !input.nombreDestinatario || !input.telefonoDestinatario || !input.franja) {
     fail(400, 'Selecciona una dirección, destinatario, teléfono y franja para el envío.');
   }
@@ -106,10 +106,10 @@ export function checkout(user, input, key) {
       fail(400, 'Las dedicatorias deben corresponder a los arreglos de tu carrito.');
     }
     const entrega = await deliveryData(db, usuarioId, input.entrega);
-    const costoEnvio = money(entrega.tipo === 'DOMICILIO' ? env.deliveryFee : 0);
+    const costoEnvio = money(env.deliveryFee);
     const needs = await requirements(db, lines);
     const total = checkedMoney(sum(lines.map(row => row.producto.precio.times(row.cantidad))).plus(costoEnvio));
-    const cash = input.metodoPago === 'EFECTIVO';
+    if (input.metodoPago !== 'TARJETA') fail(400, 'Usa el pago simulado de Violetta.');
     const order = await orders.createOrder(db, {
       id, usuarioId, costoEnvio, observacion: input.observacion,
       detallePedidoList: { create: lines.map(row => ({
@@ -117,12 +117,19 @@ export function checkout(user, input, key) {
         mensaje: messages.get(row.productoId)
       })) },
       entrega: { create: entrega },
-      pagoList: { create: { metodo: input.metodoPago, monto: total } },
-      historialEstadoPedidoList: { create: { usuarioId, estado: cash ? 'CONFIRMADO' : 'PENDIENTE_PAGO' } }
+      pagoList: { create: { metodo: 'TARJETA', monto: total, usuarioId, estado: 'CONFIRMADO',
+        fechaConfirmacion: new Date(), observacion: 'Pago simulado confirmado' } },
+      historialEstadoPedidoList: { create: { usuarioId, estado: 'CONFIRMADO', observacion: 'Pago simulado confirmado' } }
     });
-    if (cash) await reserveForOrder(db, id, needs);
+    await reserveForOrder(db, id, needs);
     await cart.remove(db, usuarioId);
     return { data: serialize(order), repeated: false };
+  }).catch(async error => {
+    if (key && error.code === 'P2002') {
+      const previous = await orders.findOrder(id);
+      if (previous?.usuarioId === usuarioId) return { data: serialize(previous), repeated: true };
+    }
+    throw error;
   });
 }
 
@@ -134,11 +141,12 @@ export function cancel(id, user, input) {
     if (!['PENDIENTE_PAGO', 'CONFIRMADO'].includes(state)) fail(409, 'El pedido ya pasó a preparación o entrega.');
     const paid = order.pagoList.find(row => row.estado === 'CONFIRMADO');
     if (paid) {
-      if (!isOperator(user) || !input.referenciaReversion || !input.motivo) {
+      const simulated = paid.observacion === 'Pago simulado confirmado';
+      if (!simulated && (!isOperator(user) || !input.referenciaReversion || !input.motivo)) {
         fail(409, 'Este pedido requiere una reversión verificada por el personal.');
       }
       await orders.changePayment(db, paid.id, {
-        estado: 'CANCELADO', observacion: 'Reversión ' + input.referenciaReversion + '. ' + input.motivo
+        estado: 'CANCELADO', observacion: simulated ? 'Cancelación de pago simulado' : 'Reversión ' + input.referenciaReversion + '. ' + input.motivo
       });
       await orders.annulInvoice(db, id);
     }
@@ -153,16 +161,29 @@ const nextStatus = {
   CONFIRMADO: 'EN_PREPARACION', EN_PREPARACION: 'LISTO_ENVIO', ENVIADO: 'ENTREGADO'
 };
 
-export function changeState(id, user, input) {
+export function changeState(id, user, input, recipient = false) {
   return transaction(async db => {
-    const order = await checkedOrder(id, user, db);
+    const order = await checkedOrder(id, user, db, recipient);
     const state = stateOf(order);
-    if (state === input.estado) return serialize(order, true);
+    if (recipient && (order.entrega.tipo !== 'DOMICILIO' || !['ENVIADO', 'ENTREGADO'].includes(state))) {
+      fail(409, 'Puedes confirmar la recepción cuando el pedido esté enviado.');
+    }
+    if (state === input.estado) return serialize(order, !recipient);
     const next = state === 'LISTO_ENVIO'
       ? (order.entrega.tipo === 'RETIRO' ? 'ENTREGADO' : 'ENVIADO')
       : nextStatus[state];
     if (input.estado !== next) fail(409, 'El pedido no puede pasar al estado solicitado.');
-    if (next === 'EN_PREPARACION') await consume(db, id, user.id);
+    if (next === 'EN_PREPARACION') {
+      await consume(db, id, user.id);
+      if (!order.factura && order.entrega.tipo === 'DOMICILIO' && order.pagoList.some(payment => payment.estado === 'CONFIRMADO')) {
+        const destination = order.entrega;
+        await emitInvoice(db, order, {
+          identificacion: order.usuarioId, nombreRazonSocial: order.usuario.nombre + ' ' + order.usuario.apellido,
+          direccion: [destination.callePrincipal, destination.numeroDomicilio, destination.ciudad].filter(Boolean).join(', '),
+          correo: order.usuario.correo
+        });
+      }
+    }
     if (next === 'ENTREGADO') {
       const pending = order.pagoList.find(row => row.estado === 'PENDIENTE' && row.metodo === 'EFECTIVO');
       const paid = order.pagoList.some(row => row.estado === 'CONFIRMADO');
@@ -175,21 +196,22 @@ export function changeState(id, user, input) {
     await orders.addHistory(db, {
       pedidoId: id, usuarioId: user.id, estado: next, observacion: input.observacion
     });
-    return serialize(await orders.findOrder(id, db), true);
+    return serialize(await orders.findOrder(id, db), !recipient);
   });
 }
 
 export function retryPayment(id, user, { metodo }) {
   return transaction(async db => {
     const order = await checkedOrder(id, user, db, true);
-    if (stateOf(order) !== 'PENDIENTE_PAGO' || order.pagoList.some(row => row.estado === 'PENDIENTE')) {
-      fail(409, 'El pedido tiene un intento activo o ya fue confirmado.');
+    if (stateOf(order) !== 'PENDIENTE_PAGO') {
+      if (order.pagoList.some(row => row.estado === 'CONFIRMADO' && row.observacion === 'Pago simulado confirmado')) return serialize(order);
+      fail(409, 'El pedido ya no está pendiente de pago.');
     }
-    if (metodo === 'EFECTIVO') {
-      await reserveForOrder(db, id, await requirements(db, order.detallePedidoList));
-      await orders.addHistory(db, { pedidoId: id, usuarioId: user.id, estado: 'CONFIRMADO' });
-    }
-    await orders.addPayment(db, { pedidoId: id, metodo, monto: totalOf(order) });
+    await orders.closePendingPayments(db, id);
+    await reserveForOrder(db, id, await requirements(db, order.detallePedidoList));
+    await orders.addPayment(db, { pedidoId: id, metodo, monto: totalOf(order), estado: 'CONFIRMADO',
+      fechaConfirmacion: new Date(), usuarioId: user.id, observacion: 'Pago simulado confirmado' });
+    await orders.addHistory(db, { pedidoId: id, usuarioId: user.id, estado: 'CONFIRMADO' });
     return serialize(await orders.findOrder(id, db));
   });
 }
@@ -244,23 +266,27 @@ export function invoice(id, user, data) {
     if (!paid?.monto.eq(totalOf(order)) || stateOf(order) === 'CANCELADO') {
       fail(409, 'Emite la factura después de registrar el pago.');
     }
-    const porcentajeIva = money(env.iva);
-    const factor = porcentajeIva.div(100).plus(1);
-    const base = gross => gross.div(factor).toDecimalPlaces(2);
-    const lines = order.detallePedidoList.map(row => {
-      const gross = row.precioUnitario.times(row.cantidad);
-      const subtotal = base(gross);
-      return {
-        productoId: row.productoId, cantidad: row.cantidad, descripcion: row.producto.nombre,
-        precioUnitario: row.precioUnitario, subtotal, porcentajeIva, valorIva: gross.minus(subtotal)
-      };
-    });
-    const subtotal = sum(lines.map(row => row.subtotal)).plus(base(order.costoEnvio));
-    const total = checkedMoney(totalOf(order));
-    return orders.createInvoice(db, {
-      id: code('FAC'), pedidoId: id, ...data, subtotal, iva: total.minus(subtotal), total,
-      detalleFacturaList: { create: lines }
-    });
+    return emitInvoice(db, order, data);
+  });
+}
+
+function emitInvoice(db, order, data) {
+  const porcentajeIva = money(env.iva);
+  const factor = porcentajeIva.div(100).plus(1);
+  const base = gross => gross.div(factor).toDecimalPlaces(2);
+  const lines = order.detallePedidoList.map(row => {
+    const gross = row.precioUnitario.times(row.cantidad);
+    const subtotal = base(gross);
+    return {
+      productoId: row.productoId, cantidad: row.cantidad, descripcion: row.producto.nombre,
+      precioUnitario: row.precioUnitario, subtotal, porcentajeIva, valorIva: gross.minus(subtotal)
+    };
+  });
+  const subtotal = sum(lines.map(row => row.subtotal)).plus(base(order.costoEnvio));
+  const total = checkedMoney(totalOf(order));
+  return orders.createInvoice(db, {
+    id: code('FAC'), pedidoId: order.id, ...data, subtotal, iva: total.minus(subtotal), total,
+    detalleFacturaList: { create: lines }
   });
 }
 
@@ -269,4 +295,31 @@ export async function readInvoice(where, user) {
   if (!record || (!isOperator(user) && record.pedido.usuarioId !== user.id)) fail(404, 'La factura no existe.');
   const { pedido, ...invoice } = record;
   return { ...invoice, costoEnvio: pedido.costoEnvio };
+}
+
+export function annul(id) {
+  return transaction(db => db.factura.update({ where: { id }, data: { estado: 'ANULADA' },
+    select: { id: true, pedidoId: true, estado: true } }));
+}
+
+export function production(id, user) {
+  return transaction(async db => {
+    const order = await checkedOrder(id, user, db);
+    const reservations = await db.reservaInventario.findMany({ where: { pedidoId: id },
+      include: { componente: { select: { nombre: true, unidad: true } } }, orderBy: { componenteId: 'asc' } });
+    const movements = await db.movimientoInventario.findMany({ where: { pedidoId: id, tipo: 'PRODUCCION' },
+      include: { lote: { select: { componenteId: true } } }, orderBy: { id: 'asc' } });
+    let motivo = 'Pendiente de preparación.';
+    if (movements.length) motivo = 'Se produjo con los lotes vigentes indicados.';
+    else if (stateOf(order) === 'CANCELADO') motivo = 'Pedido cancelado antes de producir.';
+    else if (!reservations.length) motivo = 'Pendiente de confirmación del pago.';
+    else {
+      const stock = await inventorySnapshot(db, reservations.map(row => row.componenteId));
+      const missing = reservations.filter(row => stock.components.get(row.componenteId).deficit.gt(0));
+      if (missing.length) motivo = 'No se produjo: stock vigente insuficiente de ' + missing.map(row => row.componente.nombre).join(', ') + '.';
+    }
+    return { pedidoId: id, estado: stateOf(order), motivo, componentes: reservations.map(row => ({
+      id: row.componenteId, nombre: row.componente.nombre, unidad: row.componente.unidad, cantidad: row.cantidad, estado: row.estado
+    })), salidas: movements.map(row => ({ componenteId: row.lote.componenteId, loteId: row.loteId, cantidad: row.cantidad })) };
+  });
 }

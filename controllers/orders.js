@@ -58,3 +58,9 @@ export async function deliveries(req, res) {
   const [rows, total] = await repository.listDeliveries(where, page);
   res.json(pageResponse(rows, total, page));
 }
+
+export const annul = async (req, res) => res.json({ data: await orders.annul(req.params.id) });
+export const production = async (req, res) => res.json({ data: await orders.production(req.params.id, req.user) });
+
+export const receive = async (req, res) => res.json({ data: await orders.changeState(req.params.id, req.user,
+  { estado: 'ENTREGADO', observacion: 'Recepción confirmada por el cliente' }, true) });

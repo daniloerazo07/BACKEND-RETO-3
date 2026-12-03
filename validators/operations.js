@@ -1,8 +1,8 @@
 import { body } from 'express-validator';
 import { choice, codeField, dateField, decimal, emailField, phoneField, text } from './common.js';
 
-const componentTypes = ['FLOR', 'FOLLAJE', 'INSUMO', 'ENVOLTURA', 'DECORACION'];
-const units = ['TALLO', 'UNIDAD', 'METRO', 'PAQUETE'];
+export const componentTypes = ['FLOR', 'FOLLAJE', 'INSUMO', 'ENVOLTURA', 'DECORACION'];
+export const units = ['TALLO', 'UNIDAD', 'METRO', 'PAQUETE'];
 
 export const componentFields = () => [
   text('nombre', 1, 80), text('descripcion', 0, 250, true), choice('tipo', componentTypes),

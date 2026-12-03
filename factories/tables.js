@@ -13,7 +13,16 @@ const groups = new Map([
 ]);
 
 const allowed = new Map([...groups].flatMap(([group, names]) => names.map(name => [name, group])));
-export const tables = () => [...allowed].map(([tabla, grupo]) => ({ tabla, grupo, modo: 'lectura' }));
+const labels = {
+  usuario: 'Usuarios', rol: 'Roles', usuario_rol: 'Asignación de roles', direccion: 'Direcciones y ciudades',
+  producto: 'Arreglos', componente: 'Componentes e inventario', producto_componente: 'Recetas',
+  proveedor: 'Proveedores', proveedor_componente: 'Insumos por proveedor', compra: 'Compras y recepción',
+  detalle_compra: 'Detalles de compra', lote: 'Lotes y caducidad', movimiento_inventario: 'Kardex',
+  reserva_inventario: 'Reservas de stock', detalle_carrito: 'Carritos', pedido: 'Pedidos y producción',
+  detalle_pedido: 'Arreglos por pedido', historial_estado_pedido: 'Historial de pedidos', pago: 'Pagos',
+  entrega: 'Entregas', factura: 'Facturas', detalle_factura: 'Detalles de factura'
+};
+export const tables = () => [...allowed].map(([tabla, grupo]) => ({ tabla, grupo, etiqueta: labels[tabla] }));
 
 function modelFor(name) {
   if (!allowed.has(name)) fail(404, 'La tabla no está disponible.');
@@ -25,12 +34,16 @@ function modelFor(name) {
   }));
   const select = Object.fromEntries(fields.map(field => [field.name, true]));
   const delegate = prisma[model.name[0].toLowerCase() + model.name.slice(1)];
-  return { fields, idCampos, columns, select, delegate };
+  const referencias = model.fields.filter(field => field.kind === 'object' && field.relationFromFields?.length).map(field => ({
+    tabla: Prisma.dmmf.datamodel.models.find(parent => parent.name === field.type).dbName,
+    campos: field.relationFromFields, destino: field.relationToFields
+  }));
+  return { fields, idCampos, columns, referencias, select, delegate };
 }
 
 export function metadata(name) {
-  const { idCampos, columns } = modelFor(name);
-  return { tabla: name, modo: 'lectura', idCampos, columnas: columns };
+  const { idCampos, columns, referencias } = modelFor(name);
+  return { tabla: name, idCampos, columnas: columns, referencias };
 }
 
 function convert(field, value) {

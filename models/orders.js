@@ -8,7 +8,7 @@ const orderInclude = {
   pagoList: { orderBy: { id: 'desc' } },
   entrega: true,
   factura: { select: { id: true, estado: true } },
-  usuario: { select: { nombre: true, apellido: true } }
+  usuario: { select: { nombre: true, apellido: true, correo: true } }
 };
 
 export const findOrder = (id, db = prisma) => db.pedido.findUnique({ where: { id }, include: orderInclude });

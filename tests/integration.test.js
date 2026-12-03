@@ -23,9 +23,9 @@ let product;
 const password = 'Prueba' + randomBytes(14).toString('hex');
 const day = today().toISOString().slice(0, 10);
 
-async function call(path, { method = 'GET', token, data, expected = 200, key, origin = 'https://frontend.example' } = {}) {
+async function call(path, { method = 'GET', cookie, data, expected = 200, key, origin = 'https://frontend.example' } = {}) {
   const headers = { origin, 'X-Violetta-Request': '1' };
-  if (token) headers.authorization = 'Bearer ' + token;
+  if (cookie) headers.cookie = cookie;
   if (data !== undefined) headers['content-type'] = 'application/json';
   if (key) headers['idempotency-key'] = key;
   const response = await fetch(base + '/api/v1' + path, {
@@ -33,6 +33,8 @@ async function call(path, { method = 'GET', token, data, expected = 200, key, or
   });
   const body = response.status === 204 ? null : await response.json();
   assert.equal(response.status, expected, method + ' ' + path + ': ' + JSON.stringify(body?.error));
+  const setCookie = response.headers.get('set-cookie');
+  if (setCookie && body) body.cookie = setCookie.split(';')[0];
   return body;
 }
 
@@ -49,7 +51,7 @@ before(async () => {
   admin = (await call('/auth/login', {
     method: 'POST', data: { correo: process.env.SEED_ADMIN_EMAIL ?? 'administracion@violetta.example',
       password: process.env.SEED_ADMIN_PASSWORD }
-  })).token;
+  })).cookie;
 });
 
 after(async () => {
@@ -72,6 +74,7 @@ test('migraciones, catálogo y CORS para la tienda', async () => {
       'Access-Control-Request-Method': 'POST', 'Access-Control-Request-Headers': 'content-type,authorization,x-violetta-request,idempotency-key' }
   });
   assert.equal(preflight.status, 204);
+  assert.equal(preflight.headers.get('access-control-allow-credentials'), 'true');
   assert.equal(preflight.headers.get('access-control-allow-origin'), 'https://frontend.example');
   await call('/productos', { origin: 'https://otro.example', expected: 403 });
 });
@@ -82,11 +85,11 @@ test('autenticación, roles y sesión revocable', async () => {
   await call('/auth/register', { method: 'POST', data: { ...userData(), nombre: '<etiqueta>' }, expected: 400 });
   const first = userData();
   const second = userData();
-  customer = (await call('/auth/register', { method: 'POST', data: first, expected: 201 })).token;
-  other = (await call('/auth/register', { method: 'POST', data: second, expected: 201 })).token;
-  assert.deepEqual((await call('/auth/me', { token: customer })).usuario.roles, ['CLI']);
-  await call('/admin/usuarios', { token: customer, expected: 403 });
-  await call('/productos', { method: 'POST', token: customer, data: {}, expected: 403 });
+  customer = (await call('/auth/register', { method: 'POST', data: first, expected: 201 })).cookie;
+  other = (await call('/auth/register', { method: 'POST', data: second, expected: 201 })).cookie;
+  assert.deepEqual((await call('/auth/me', { cookie: customer })).usuario.roles, ['CLI']);
+  await call('/admin/usuarios', { cookie: customer, expected: 403 });
+  await call('/productos', { method: 'POST', cookie: customer, data: {}, expected: 403 });
   const login = await fetch(base + '/api/v1/auth/login', { method: 'POST', headers: {
     'Content-Type': 'application/json', 'X-Violetta-Request': '1'
   }, body: JSON.stringify({ correo: first.correo, password }) });
@@ -97,9 +100,9 @@ test('autenticación, roles y sesión revocable', async () => {
   assert.match(cookie, /SameSite=Lax/);
   const read = await fetch(base + '/api/v1/auth/me', { headers: { cookie: cookie.split(';')[0] } });
   assert.equal(read.status, 200);
-  const token = (await call('/auth/login', { method: 'POST', data: { correo: first.correo, password } })).token;
-  await call('/auth/logout', { method: 'POST', token, expected: 204 });
-  await call('/auth/me', { token, expected: 401 });
+  const secondSession = (await call('/auth/login', { method: 'POST', data: { correo: first.correo, password } })).cookie;
+  await call('/auth/logout', { method: 'POST', cookie: secondSession, expected: 204 });
+  await call('/auth/me', { cookie: secondSession, expected: 401 });
   const stored = await prisma.usuario.findUnique({ where: { id: first.cedula } });
   assert.match(stored.claveHash, /^\$2[aby]\$12\$/);
   assert.notEqual(stored.claveHash, password);
@@ -107,90 +110,197 @@ test('autenticación, roles y sesión revocable', async () => {
 
 test('CRUD de arreglo y panel restringido', async () => {
   product = 'T' + randomBytes(4).toString('hex').toUpperCase();
-  const data = { id: product, nombre: 'Arreglo de prueba ' + product, precio: 19.99, receta: [{ componenteId: 'FLORERO', cantidad: 1 }] };
-  await call('/productos', { method: 'POST', token: admin, data, expected: 201 });
-  await call('/productos/' + product, { method: 'PUT', token: admin, data: { nombre: data.nombre, precio: 20.50 } });
-  assert.equal((await call('/productos/' + product)).data.precio, 20.50);
-  assert.equal((await call('/admin/tablas', { token: admin })).data.length, 22);
-  const meta = await call('/admin/tablas/usuario/meta', { token: admin });
+  const data = { id: product, nombre: 'Arreglo de prueba ' + product, precio: 19.99, categorias: ['gratitud'], receta: [{ componenteId: 'FLORERO', cantidad: 1 }] };
+  await call('/productos', { method: 'POST', cookie: admin, data, expected: 201 });
+  await call('/productos/' + product, { method: 'PUT', cookie: admin, data: { nombre: data.nombre, precio: 20.50 } });
+  const published = (await call('/productos/' + product)).data;
+  assert.equal(published.precio, 20.50);
+  assert.deepEqual(published.categorias, ['gratitud']);
+  assert.equal((await call('/admin/tablas', { cookie: admin })).data.length, 22);
+  const meta = await call('/admin/tablas/usuario/meta', { cookie: admin });
   assert.ok(meta.data.columnas.every(row => row.campo !== 'claveHash'));
-  const accounts = await call('/admin/tablas/usuario', { token: admin });
+  const accounts = await call('/admin/tablas/usuario', { cookie: admin });
   assert.ok(accounts.data.every(row => !Object.hasOwn(row, 'claveHash')));
 });
 
-test('carrito persistente, checkout concurrente, preparación, cobro y comprobante', async () => {
-  const item = { productoId: product, cantidad: 2 };
-  await call('/carrito/items', { method: 'POST', token: customer, data: item, expected: 201 });
-  const own = await call('/carrito', { token: customer });
-  assert.equal(own.data.subtotal, 41);
-  assert.equal((await call('/carrito', { token: other })).data.cantidad, 0);
-  const key = randomUUID();
-  const input = { metodoPago: 'EFECTIVO', entrega: { tipo: 'RETIRO', fechaProgramada: day },
-    dedicatorias: [{ productoId: product, mensaje: 'Felicitaciones' }] };
-  const headers = {
-    origin: 'https://frontend.example', 'X-Violetta-Request': '1', authorization: 'Bearer ' + customer,
-    'content-type': 'application/json', 'idempotency-key': key
-  };
-  const orders = await Promise.all([1, 2].map(() => fetch(base + '/api/v1/pedidos', {
-    method: 'POST', headers, body: JSON.stringify(input)
-  })));
-  const codes = orders.map(response => response.status).sort();
-  const payloads = await Promise.all(orders.map(response => response.json()));
-  assert.deepEqual(codes, [200, 201], JSON.stringify(payloads.map(body => body.error)));
-  const [{ data }] = payloads;
-  assert.equal(payloads[1].data.id, data.id);
-  assert.equal(data.total, 41);
-  assert.equal(data.estado, 'CONFIRMADO');
-  assert.equal(data.items[0].mensaje, 'Felicitaciones');
-  assert.equal((await call('/carrito', { token: customer })).data.cantidad, 0);
-  const path = '/pedidos/' + data.id;
-  await call(path, { token: other, expected: 404 });
-  await call(path + '/estado', { method: 'PATCH', token: customer, data: { estado: 'EN_PREPARACION' }, expected: 403 });
-  await call(path + '/estado', { method: 'PATCH', token: admin, data: { estado: 'ENTREGADO' }, expected: 409 });
-  for (const estado of ['EN_PREPARACION', 'EN_PREPARACION', 'LISTO_ENVIO', 'ENTREGADO']) {
-    await call(path + '/estado', { method: 'PATCH', token: admin, data: { estado, efectivoRecibido: true } });
+const suffix = () => randomBytes(3).toString('hex').toUpperCase();
+const daysFromToday = count => new Date(today().valueOf() + count * 86400000).toISOString().slice(0, 10);
+const supplier = '777' + String(randomInt(1000000000, 9999999999));
+const flower = 'F' + suffix();
+const early = 'L-' + suffix();
+const later = 'L-' + suffix();
+let receipt;
+let delivery;
+let city;
+const orderIds = [];
+const post = (path, cookie, data, expected = 201) => call(path, { method: 'POST', cookie, data, expected });
+const patch = (path, cookie, data, expected = 200) => call(path, { method: 'PATCH', cookie, data, expected });
+
+async function receive(componenteId, lote, cantidad, fecha) {
+  return (await post('/compras', admin, { proveedorId: supplier, fecha,
+    detalles: [{ componenteId, precioUnitario: 2, lotes: [{ id: lote, cantidad }] }] })).data;
+}
+async function makeDelivery(provincia, ciudad) {
+  const address = { provincia, ciudad, callePrincipal: 'Avenida de prueba ' + ciudad, principal: 'N' };
+  const { data } = await post('/direcciones', customer, address);
+  return { tipo: 'DOMICILIO', direccionId: data.id, fechaProgramada: day, franja: 'TARDE',
+    nombreDestinatario: 'Destinatario de prueba', telefonoDestinatario: '0990000000' };
+}
+
+test('recepción por especie, corrección trazable y receta con existencias vigentes', async () => {
+  await post('/componentes', admin, { id: flower, nombre: 'Rosa de prueba ' + flower, tipo: 'FLOR',
+    unidad: 'TALLO', perecible: 'S', stockMinimo: 1 });
+  await post('/proveedores', admin, { id: supplier, razonSocial: 'Proveedor de prueba ' + supplier });
+  await call('/proveedores/' + supplier + '/componentes', { method: 'PUT', cookie: admin, data: { componentes: [flower, 'CINTA'] } });
+  const first = await receive(flower, early, 3, daysFromToday(-2));
+  receipt = await receive(flower, later, 8, day);
+  assert.equal(first.detalleCompraList[0].loteList[0].fechaCaducidad.slice(0, 10), daysFromToday(5));
+  assert.equal(receipt.detalleCompraList[0].loteList[0].fechaCaducidad.slice(0, 10), daysFromToday(7));
+  const ribbon = await receive('CINTA', 'NP-' + suffix(), 5.5, day);
+  assert.equal(ribbon.detalleCompraList[0].loteList[0].fechaCaducidad, null);
+  const corrections = { lotes: [{ id: later, cantidad: 9 }], estado: 'REGISTRADA', observacion: 'Conteo de recepción' };
+  for (let i = 0; i < 2; i++) await patch('/compras/' + receipt.id, admin, corrections);
+  const after = (await call('/compras/' + receipt.id, { cookie: admin })).data;
+  assert.equal(Number(after.detalleCompraList[0].cantidad), 9);
+  assert.equal(await prisma.movimientoInventario.count({ where: { loteId: later, tipo: 'AJUSTE_POSITIVO' } }), 1);
+  await call('/productos/' + product + '/receta', { method: 'PUT', cookie: admin,
+    data: { receta: [{ componenteId: flower, cantidad: 2 }, { componenteId: 'CINTA', cantidad: 0.5 }] } });
+  assert.equal((await call('/productos/' + product)).data.cantidadFabricable, 6);
+});
+
+test('catálogo de 24 provincias, alta de ciudad y dirección por pedido', async () => {
+  const { data: catalog } = await call('/destinos');
+  assert.equal(Object.keys(catalog).length, 24);
+  city = 'Ciudad de prueba ' + suffix();
+  await post('/admin/ciudades', customer, { provincia: 'Pichincha', ciudad: city }, 403);
+  await post('/admin/ciudades', admin, { provincia: 'Pichincha', ciudad: city });
+  await post('/admin/ciudades', admin, { provincia: 'Pichincha', ciudad: city.toLowerCase() }, 409);
+  assert.ok((await call('/destinos')).data.Pichincha.includes(city));
+  await post('/direcciones', customer, { provincia: 'Azuay', ciudad: city, callePrincipal: 'Prueba' }, 400);
+  delivery = await makeDelivery('Pichincha', city);
+});
+
+test('tres pagos simulados, compra idempotente, FEFO, factura y entrega al comprador', async () => {
+  const destinations = [delivery, await makeDelivery('Guayas', 'Guayaquil'), await makeDelivery('Azuay', 'Cuenca')];
+  for (const [index, entrega] of destinations.entries()) {
+    await post('/carrito/items', customer, { productoId: product, cantidad: 1 });
+    assert.equal((await call('/carrito', { cookie: other })).data.cantidad, 0);
+    const key = randomUUID();
+    const input = { metodoPago: 'TARJETA', entrega, dedicatorias: [{ productoId: product, mensaje: 'Felicitaciones' }] };
+    if (index === 0) {
+      await post('/pedidos', customer, { ...input, metodoPago: 'EFECTIVO' }, 400);
+      await post('/pedidos', customer, { ...input, entrega: { ...entrega, tipo: 'RETIRO' } }, 400);
+    }
+    const headers = { origin: 'https://frontend.example', 'X-Violetta-Request': '1', cookie: customer,
+      'content-type': 'application/json', 'idempotency-key': key };
+    const attempts = await Promise.all([1, 2].map(() => fetch(base + '/api/v1/pedidos',
+      { method: 'POST', headers, body: JSON.stringify(input) })));
+    const results = await Promise.all(attempts.map(r => r.json()));
+    assert.deepEqual(attempts.map(r => r.status).sort(), [200, 201], JSON.stringify(results.map(r => r.error)));
+    const order = results[0].data;
+    orderIds.push(order.id);
+    assert.equal(results[1].data.id, order.id);
+    assert.equal(order.items[0].mensaje, 'Felicitaciones');
+    assert.equal(order.total, 20.5 + Number(process.env.DELIVERY_FEE ?? 3.50));
+    assert.equal(order.pagos[0].estado, 'CONFIRMADO');
+    assert.equal(order.pagos[0].observacion, 'Pago simulado confirmado');
+    const path = '/pedidos/' + order.id;
+    await call(path, { cookie: other, expected: 404 });
+    await patch(path + '/recibir', customer, {}, 409);
+    await patch(path + '/estado', customer, { estado: 'EN_PREPARACION' }, 403);
+    for (const estado of ['EN_PREPARACION', 'EN_PREPARACION', 'LISTO_ENVIO', 'ENVIADO']) {
+      await patch(path + '/estado', admin, { estado });
+    }
+    const work = (await call(path + '/produccion', { cookie: admin })).data;
+    assert.match(work.motivo, /Se produjo/);
+    const flowerLots = work.salidas.filter(row => row.componenteId === flower);
+    if (index === 0) assert.deepEqual(flowerLots.map(row => [row.loteId, Number(row.cantidad)]), [[early, 2]]);
+    if (index === 1) assert.deepEqual(flowerLots.map(row => [row.loteId, Number(row.cantidad)]), [[early, 1], [later, 1]]);
+    await patch(path + '/recibir', other, {}, 404);
+    await patch(path + '/recibir', customer, {});
+    await patch(path + '/recibir', customer, {});
+    const final = (await call(path, { cookie: customer })).data;
+    assert.equal(final.estado, 'ENTREGADO');
+    assert.equal(final.historial.filter(row => row.estado === 'ENTREGADO').length, 1);
+    assert.ok(final.entrega.fechaReal);
+    const bill = (await call(path + '/factura', { cookie: customer })).data;
+    assert.equal(Number(bill.total), order.total);
+    assert.equal(bill.detalleFacturaList.length, 1);
+    assert.equal(await prisma.movimientoInventario.count({ where: { pedidoId: order.id,
+      motivo: 'Salida por venta e-commerce - Pedido #' + order.id } }), work.salidas.length);
   }
-  const moves = await prisma.movimientoInventario.count({ where: { pedidoId: data.id, tipo: 'PRODUCCION' } });
-  assert.equal(moves, 1);
-  const bill = { identificacion: '1111111111', nombreRazonSocial: 'Cuenta de prueba', direccion: 'Calle de prueba' };
-  await call(path + '/factura', { method: 'POST', token: admin, data: bill, expected: 201 });
-  await call(path + '/factura', { method: 'POST', token: admin, data: bill, expected: 409 });
-  assert.equal(Number((await call(path + '/factura', { token: customer })).data.total), 41);
-  assert.ok((await call('/pedidos?estado=ENTREGADO', { token: admin })).data.some(order => order.id === data.id));
-  await call('/productos/' + product, { method: 'DELETE', token: admin, expected: 204 });
-  await call('/productos/' + product, { expected: 404 });
-  assert.equal((await call(path, { token: customer })).data.total, 41);
+  assert.equal(new Set(orderIds).size, 3);
+  const delivered = await Promise.all(orderIds.map(id => call('/pedidos/' + id + '/entrega', { cookie: customer })));
+  assert.deepEqual(delivered.map(x => x.data.ciudad), [city, 'Guayaquil', 'Cuenca']);
+  const address = { provincia: 'Pichincha', ciudad: 'Quito', callePrincipal: 'Otra dirección' };
+  await call('/direcciones/' + delivery.direccionId, { method: 'PUT', cookie: other, data: address, expected: 404 });
+  await call('/direcciones/' + delivery.direccionId, { method: 'PUT', cookie: customer, data: address });
+  assert.equal((await call('/pedidos/' + orderIds[0] + '/entrega', { cookie: customer })).data.ciudad, city);
 });
 
-test('domicilio, transferencia pendiente y cancelación antes del cobro', async () => {
-  const address = { alias: 'Demo', provincia: 'Pichincha', ciudad: 'Quito', callePrincipal: 'Calle demostrativa', principal: 'S' };
-  const { data } = await call('/direcciones', { method: 'POST', token: customer, data: address, expected: 201 });
-  await call('/direcciones/' + data.id, { method: 'PUT', token: other, data: address, expected: 404 });
-  await call('/carrito/items', { method: 'POST', token: customer,
-    data: { productoId: 'PRD001', cantidad: 1 }, expected: 201 });
-  const { data: order } = await call('/pedidos', { method: 'POST', token: customer, data: {
-    metodoPago: 'TRANSFERENCIA', entrega: { tipo: 'DOMICILIO', direccionId: data.id,
-      fechaProgramada: day, franja: 'TARDE', nombreDestinatario: 'Persona de prueba', telefonoDestinatario: '0990000000' }
-  }, expected: 201 });
-  assert.equal(order.estado, 'PENDIENTE_PAGO');
-  assert.equal(order.entrega.callePrincipal, 'Calle demostrativa');
-  assert.equal(order.costoEnvio, Number(process.env.DELIVERY_FEE ?? 3.50));
+test('caducidad automática inclusive, observaciones, factura anulable e historial protegido', async () => {
+  const expired = 'EX-' + suffix();
+  await receive(flower, expired, 11, daysFromToday(-8));
+  await Promise.all([post('/inventario/caducidades', admin, {}, 200), post('/inventario/caducidades', admin, {}, 200)]);
+  const where = { loteId: expired, tipo: 'CADUCIDAD' };
+  assert.equal(await prisma.movimientoInventario.count({ where }), 1);
+  const movement = await prisma.movimientoInventario.findFirst({ where });
+  assert.equal(Number(movement.cantidad), 11);
+  assert.equal(movement.motivo, 'Salida por caducidad');
+  const expiring = 'HOY-' + suffix();
+  await receive(flower, expiring, 1, daysFromToday(-7));
+  const lots = await call('/inventario/lotes?componenteId=' + flower, { cookie: admin });
+  assert.equal(Number(lots.data.find(row => row.id === expired).saldo), 0);
+  assert.equal(lots.data.find(row => row.id === expiring).utilizable, true);
+  const note = '/inventario/movimientos/' + movement.id + '/observacion';
+  await patch(note, admin, { observacion: 'Revisado' });
+  await patch(note, admin, { observacion: 'Prueba', cantidad: 500 }, 400);
+  await patch('/inventario/lotes/' + early + '/observacion', admin, { observacion: 'Verificado' });
+  const kept = await prisma.movimientoInventario.findUnique({ where: { id: movement.id } });
+  assert.equal(kept.motivo, 'Salida por caducidad');
+  assert.equal(kept.referencia, 'Revisado');
+  const invoice = (await call('/pedidos/' + orderIds[0] + '/factura', { cookie: customer })).data;
+  await patch('/facturas/' + invoice.id + '/anular', customer, {}, 403);
+  await patch('/facturas/' + invoice.id + '/anular', admin, {});
+  assert.equal((await call('/facturas/' + invoice.id, { cookie: customer })).data.estado, 'ANULADA');
+  for (const method of ['PUT', 'PATCH', 'DELETE']) {
+    await call('/admin/tablas/historial_estado_pedido/1', { cookie: admin, method, expected: 404 });
+  }
+});
+
+test('déficit posterior al pago bloquea producción y permite cancelar la simulación', async () => {
+  await post('/carrito/items', customer, { productoId: product, cantidad: 1 });
+  const { data: order } = await post('/pedidos', customer, { metodoPago: 'TARJETA', entrega: delivery });
+  const stock = (await call('/inventario/lotes?componenteId=' + flower, { cookie: admin })).data;
+  for (const lot of stock.filter(row => row.utilizable && Number(row.saldo) > 0)) {
+    await post('/inventario/ajustes', admin, { loteId: lot.id, tipo: 'DETERIORO', cantidad: Number(lot.saldo), motivo: 'Deterioro de prueba' });
+  }
   const path = '/pedidos/' + order.id;
-  await call(path + '/pagos/' + order.pagos[0].id + '/referencia', { method: 'PATCH', token: customer, data: { referencia: 'REF-PRUEBA' } });
-  const canceled = await call(path + '/cancelar', { method: 'PATCH', token: customer, data: {} });
-  assert.equal(canceled.data.estado, 'CANCELADO');
-  assert.equal(canceled.data.pagos[0].estado, 'CANCELADO');
-  await call('/direcciones/' + data.id, { method: 'DELETE', token: customer, expected: 204 });
-  assert.equal((await call(path + '/entrega', { token: customer })).data.callePrincipal, 'Calle demostrativa');
+  const failed = await patch(path + '/estado', admin, { estado: 'EN_PREPARACION' }, 409);
+  assert.match(failed.error.message, /Rosa de prueba/);
+  assert.match((await call(path + '/produccion', { cookie: admin })).data.motivo, /No se produjo/);
+  assert.equal(await prisma.movimientoInventario.count({ where: { pedidoId: order.id } }), 0);
+  assert.equal(await prisma.factura.count({ where: { pedidoId: order.id } }), 0);
+  assert.equal((await patch(path + '/cancelar', customer, {})).data.estado, 'CANCELADO');
+  assert.equal((await call(path, { cookie: customer })).data.pagos[0].estado, 'CANCELADO');
+  await patch('/compras/' + receipt.id, admin, { estado: 'ANULADA' }, 409);
+  await call('/productos/' + product, { method: 'DELETE', cookie: admin, expected: 204 });
+  await call('/productos/' + product, { expected: 404 });
 });
 
-test('recepción de compras y stock derivado', async () => {
-  const before = (await call('/componentes', { token: admin })).data.find(row => row.id === 'CINTA');
-  const { data } = await call('/compras', { method: 'POST', token: admin, expected: 201, data: {
-    proveedorId: '0000000000001', numeroDocumento: 'TEST-' + randomBytes(4).toString('hex'),
-    fecha: day, detalles: [{ componenteId: 'CINTA', precioUnitario: 1.10, lotes: [{ cantidad: 2.5 }, { cantidad: 3 }] }]
+test('un lote antiguo conserva su fecha histórica y sale por caducidad una sola vez', async () => {
+  const past = daysFromToday(-9);
+  const legacy = 'VIEJO-' + suffix();
+  // Recrea un lote de la versión anterior solo en la base aislada de integración.
+  await prisma.lote.create({ data: { id: legacy, compraId: receipt.id, componenteId: flower,
+    fechaIngreso: new Date(past + 'T00:00:00Z'), fechaCaducidad: new Date(daysFromToday(15) + 'T00:00:00Z'),
+    movimientoInventarioList: { create: { usuarioId: process.env.SEED_ADMIN_ID ?? '0000000001', tipo: 'COMPRA', cantidad: 3 } }
   } });
-  assert.equal(data.detalleCompraList[0].loteList.length, 2);
-  const after = (await call('/componentes', { token: admin })).data.find(row => row.id === 'CINTA');
-  assert.equal(Number(after.stock.fisico) - Number(before.stock.fisico), 5.5);
+  await Promise.all([post('/inventario/caducidades', admin, {}, 200), post('/inventario/caducidades', admin, {}, 200)]);
+  const lots = (await call('/inventario/lotes?componenteId=' + flower, { cookie: admin })).data;
+  const item = lots.find(row => row.id === legacy);
+  assert.equal(item.fechaCaducidadRegistrada.slice(0, 10), daysFromToday(15));
+  assert.equal(item.fechaCaducidad.slice(0, 10), daysFromToday(-2));
+  assert.equal(Number(item.saldo), 0);
+  assert.equal(await prisma.movimientoInventario.count({ where: { loteId: legacy, tipo: 'CADUCIDAD' } }), 1);
 });

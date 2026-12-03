@@ -44,16 +44,34 @@ GET {{base}}/carrito
 
 ###
 
-# Usa una fecha de retiro vigente antes de ejecutar la solicitud.
+# @name direccion
+POST {{base}}/direcciones
+X-Violetta-Request: 1
+Content-Type: application/json
+
+{
+  "provincia": "Pichincha",
+  "ciudad": "Quito",
+  "callePrincipal": "Calle de demostración",
+  "principal": "S"
+}
+
+###
+
+# @name pagar
 POST {{base}}/pedidos
 X-Violetta-Request: 1
 Content-Type: application/json
 
 {
-  "metodoPago": "EFECTIVO",
+  "metodoPago": "TARJETA",
   "entrega": {
-    "tipo": "RETIRO",
-    "fechaProgramada": "2026-12-01"
+    "tipo": "DOMICILIO",
+    "direccionId": {{direccion.response.body.$.data.id}},
+    "fechaProgramada": "{{$datetime 'YYYY-MM-DD'}}",
+    "franja": "TARDE",
+    "nombreDestinatario": "Cliente Demostración",
+    "telefonoDestinatario": "0990000000"
   }
 }
 

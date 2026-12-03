@@ -17,10 +17,11 @@ export const setVendorComponent = (db, proveedorId, componenteId) => db.proveedo
 });
 
 const purchaseInclude = { detalleCompraList: { include: {
-  loteList: { include: { movimientoInventarioList: { where: { tipo: 'COMPRA' } } } }
+  componente: { select: { nombre: true, unidad: true } },
+  loteList: { include: { movimientoInventarioList: { where: { tipo: { in: ['COMPRA', 'AJUSTE_POSITIVO', 'AJUSTE_NEGATIVO'] } } } } }
 } }, proveedor: { select: { id: true, razonSocial: true } } };
 
-export const purchase = id => prisma.compra.findUnique({ where: { id }, include: purchaseInclude });
+export const purchase = (id, db = prisma) => db.compra.findUnique({ where: { id }, include: purchaseInclude });
 export const purchases = ({ skip, take }) => Promise.all([
   prisma.compra.findMany({ skip, take, orderBy: [{ fechaRegistro: 'desc' }, { id: 'desc' }], include: purchaseInclude }),
   prisma.compra.count()

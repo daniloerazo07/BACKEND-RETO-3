@@ -15,7 +15,7 @@ app.use(['/api/v1', '/api'], requestId, (req, res, next) => {
   res.set('Cache-Control', 'no-store');
   next();
 }, restrictOrigin, cors({
-  origin: env.externalOrigins, methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+  origin: env.externalOrigins, credentials: true, methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
   allowedHeaders: ['Content-Type', 'Authorization', 'X-Violetta-Request', 'Idempotency-Key'],
   exposedHeaders: ['X-Correlation-Id', 'Location']
 }), limiter(500), express.json({ limit: '100kb' }), sanitize, apiRoutes);

@@ -41,6 +41,11 @@ purchaseRoutes.use(authenticated, operator);
 purchaseRoutes.get('/', controller.purchases);
 purchaseRoutes.get('/:id', id(/^[A-Z0-9][A-Z0-9-]{0,14}$/), controller.readPurchase);
 purchaseRoutes.post('/', ...validated(...purchaseFields()), controller.createPurchase);
+purchaseRoutes.patch('/:id', id(/^[A-Z0-9][A-Z0-9-]{0,14}$/), ...validated(
+  rucField('proveedorId').optional(), choice('estado', ['REGISTRADA', 'ANULADA']).optional(),
+  text('observacion', 0, 500, true), body('lotes').optional().isArray({ max: 600 }),
+  body('lotes.*.id').isString().matches(lotId), decimal('lotes.*.cantidad', 0.01)
+), controller.revisePurchase);
 
 export const inventoryRoutes = Router();
 inventoryRoutes.use(authenticated, operator);
@@ -48,8 +53,10 @@ inventoryRoutes.get('/lotes', controller.lots);
 inventoryRoutes.get('/movimientos', controller.movements);
 inventoryRoutes.get('/reservas', controller.reservations);
 inventoryRoutes.get('/alertas', controller.stockAlerts);
-inventoryRoutes.patch('/lotes/:id/estado', id(lotId), ...validated(choice('estado', ['ACTIVO', 'BLOQUEADO'])), controller.changeLot);
+inventoryRoutes.patch('/lotes/:id/observacion', id(lotId), ...validated(text('observacion', 0, 300)), controller.noteLot);
+inventoryRoutes.patch('/movimientos/:id/observacion', id(/^[1-9]\d{0,9}$/), ...validated(text('observacion', 0, 50)), controller.noteMovement);
+inventoryRoutes.post('/caducidades', ...validated(), controller.expirations);
 inventoryRoutes.post('/ajustes', ...validated(
   body('loteId').isString().bail().matches(lotId), decimal('cantidad', 0.01), text('motivo', 1, 300),
-  choice('tipo', ['CADUCIDAD', 'DETERIORO', 'AJUSTE_POSITIVO', 'AJUSTE_NEGATIVO'])
+  choice('tipo', ['DETERIORO', 'AJUSTE_POSITIVO', 'AJUSTE_NEGATIVO'])
 ), controller.adjust);

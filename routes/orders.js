@@ -17,7 +17,9 @@ orderRoutes.get('/', operator, controller.list);
 orderRoutes.post('/', customer, ...validated(...checkoutFields()), controller.create);
 orderRoutes.get('/:id', orderReader, orderId, controller.read);
 orderRoutes.get('/:id/historial', orderReader, orderId, controller.history);
+orderRoutes.get('/:id/produccion', operator, orderId, controller.production);
 orderRoutes.get('/:id/entrega', orderReader, orderId, controller.delivery);
+orderRoutes.patch('/:id/recibir', customer, orderId, ...validated(), controller.receive);
 orderRoutes.patch('/:id/cancelar', orderReader, orderId,
   ...validated(text('motivo', 1, 160, true), text('referenciaReversion', 1, 80, true)), controller.cancel);
 orderRoutes.patch('/:id/estado', operator, orderId, ...validated(
@@ -35,6 +37,7 @@ export const invoiceRoutes = Router();
 invoiceRoutes.use(authenticated);
 invoiceRoutes.get('/', operator, controller.invoices);
 invoiceRoutes.get('/:id', orderReader, controller.readInvoice);
+invoiceRoutes.patch('/:id/anular', operator, ...validated(), controller.annul);
 
 export const deliveryRoutes = Router();
 deliveryRoutes.get('/', authenticated, operator, controller.deliveries);

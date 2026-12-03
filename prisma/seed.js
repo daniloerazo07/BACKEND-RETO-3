@@ -1,6 +1,9 @@
 import { readFile } from 'node:fs/promises';
 import bcrypt from 'bcryptjs';
 import { prisma } from '../config/prisma.js';
+import { expirationDate } from '../utils/flowers.js';
+import { initializeDestinations } from '../services/destinations.js';
+import { initializeOptions } from '../services/options.js';
 import { today } from '../utils/domain.js';
 
 const templates = [
@@ -106,12 +109,11 @@ async function initialize() {
     });
 
     const date = today();
-    const expiration = days => new Date(date.valueOf() + days * 86400000);
     await db.compra.create({ data: {
       id: purchase, proveedorId: provider, usuarioId: adminId, fecha: date,
       observacion: 'Inventario inicial para la demostración académica.'
     } });
-    for (const [componenteId, , , unidad] of templates) {
+    for (const [componenteId, nombre, tipo, unidad] of templates) {
       const flower = unidad === 'TALLO';
       const quantity = flower ? 600 : 250;
       const split = componenteId === 'CORAL';
@@ -122,7 +124,7 @@ async function initialize() {
         await db.lote.create({
           data: {
             id: 'DEMO-' + componenteId + '-' + (index + 1), compraId: purchase,
-            componenteId, fechaIngreso: date, fechaCaducidad: flower ? expiration(index ? 30 : 21) : null,
+            componenteId, fechaIngreso: date, fechaCaducidad: expirationDate({ nombre, tipo, perecible: flower ? 'S' : 'N' }, date),
             movimientoInventarioList: { create: {
               usuarioId: adminId, tipo: 'COMPRA', cantidad: split ? quantity / 2 : quantity
             } }
@@ -135,6 +137,8 @@ async function initialize() {
 
 try {
   await initialize();
+  await initializeDestinations();
+  await initializeOptions();
   console.info('Catálogo, roles, administrador e inventario inicial verificados.');
 } catch (error) {
   console.error('Error del seed', error.code ?? error.message);

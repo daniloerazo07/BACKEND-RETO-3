@@ -1,5 +1,6 @@
 import { Prisma } from '@prisma/client';
 import { prisma } from '../config/prisma.js';
+import { expirationDate } from '../utils/flowers.js';
 import { money, today } from '../utils/domain.js';
 
 const entry = new Set(['COMPRA', 'AJUSTE_POSITIVO']);
@@ -9,9 +10,9 @@ export async function inventorySnapshot(db = prisma, ids) {
   if (ids?.length === 0) return { lots: [], components: new Map() };
   const where = ids ? { componenteId: { in: ids } } : {};
   const [lots, movements, reserves] = await Promise.all([
-    db.lote.findMany({ where, orderBy: [
-      { fechaCaducidad: { sort: 'asc', nulls: 'last' } }, { fechaIngreso: 'asc' }, { id: 'asc' }
-    ] }),
+    db.lote.findMany({ where, include: { detalleCompra: { select: { componente: { select: {
+      nombre: true, tipo: true, perecible: true
+    } } } } } }),
     db.movimientoInventario.groupBy({
       by: ['loteId', 'tipo'], where: { lote: where }, _sum: { cantidad: true }
     }),
@@ -29,8 +30,12 @@ export async function inventorySnapshot(db = prisma, ids) {
   const components = new Map();
   const cutoff = today();
   for (const lot of lots) {
+    const limit = expirationDate(lot.detalleCompra.componente, lot.fechaIngreso);
+    lot.fechaCaducidadRegistrada = lot.fechaCaducidad;
+    lot.fechaCaducidad = limit && lot.fechaCaducidad && lot.fechaCaducidad < limit ? lot.fechaCaducidad : limit;
+    delete lot.detalleCompra;
     lot.saldo = balances.get(lot.id) ?? zero;
-    lot.utilizable = lot.estado === 'ACTIVO' && (!lot.fechaCaducidad || lot.fechaCaducidad > cutoff);
+    lot.utilizable = lot.estado === 'ACTIVO' && (!lot.fechaCaducidad || lot.fechaCaducidad >= cutoff);
     const stock = components.get(lot.componenteId) ?? { fisico: zero, utilizable: zero };
     stock.fisico = stock.fisico.plus(lot.saldo);
     if (lot.utilizable) stock.utilizable = stock.utilizable.plus(lot.saldo);
@@ -43,6 +48,9 @@ export async function inventorySnapshot(db = prisma, ids) {
     stock.deficit = Prisma.Decimal.max(0, stock.reservado.minus(stock.utilizable));
     components.set(id, stock);
   }
+  // Las recepciones antiguas pueden tener una fecha registrada más larga que la vida útil de la especie.
+  const expiry = lot => lot.fechaCaducidad?.valueOf() ?? Infinity;
+  lots.sort((a, b) => expiry(a) - expiry(b) || a.fechaIngreso - b.fechaIngreso || a.id.localeCompare(b.id));
   return { lots, components };
 }
 
@@ -64,7 +72,6 @@ export const updateReservations = (db, pedidoId, estado) => db.reservaInventario
 });
 export const addMovements = (db, data) => db.movimientoInventario.createMany({ data });
 export const lot = (db, id) => db.lote.findUnique({ where: { id } });
-export const updateLot = (db, id, estado) => db.lote.update({ where: { id }, data: { estado } });
 
 export async function listMovements(where, { skip, take }) {
   return Promise.all([
