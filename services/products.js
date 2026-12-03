@@ -2,7 +2,7 @@ import { catalogMetadata, setOccasions } from './options.js';
 import * as products from '../models/products.js';
 import { findComponents, inventorySnapshot } from '../models/inventory.js';
 import { transaction } from '../models/transaction.js';
-import { amount } from '../utils/domain.js';
+import { amount, checkedMoney, money, sum } from '../utils/domain.js';
 import { fail, pageResponse } from '../utils/http.js';
 
 export function productDto({ productoComponenteList: recipe, ...product }, stock, metadata, internal = false) {
@@ -64,10 +64,33 @@ async function validateRecipe(db, recipe) {
   }
 }
 
+async function calculatedPrice(db, recipe) {
+  const componentIds = recipe.map(row => row.componenteId);
+  const purchases = await db.detalleCompra.findMany({
+    where: { componenteId: { in: componentIds }, compra: { estado: 'REGISTRADA' } },
+    select: { componenteId: true, precioUnitario: true, compra: { select: { id: true, fecha: true, fechaRegistro: true } } }
+  });
+  const latest = new Map();
+  for (const row of purchases) {
+    const previous = latest.get(row.componenteId);
+    const newer = !previous || row.compra.fecha > previous.compra.fecha
+      || (row.compra.fecha.valueOf() === previous.compra.fecha.valueOf()
+        && (row.compra.fechaRegistro > previous.compra.fechaRegistro
+          || (row.compra.fechaRegistro.valueOf() === previous.compra.fechaRegistro.valueOf()
+            && row.compra.id > previous.compra.id)));
+    if (newer) latest.set(row.componenteId, row);
+  }
+  const missing = componentIds.find(id => !latest.has(id));
+  if (missing) fail(409, 'Registra una compra vigente para calcular el precio del componente ' + missing + '.');
+  const cost = sum(recipe.map(line => money(line.cantidad).times(latest.get(line.componenteId).precioUnitario)));
+  return checkedMoney(cost.times('1.50'));
+}
+
 export function create({ receta, categorias, ...data }) {
   return transaction(async db => {
     await validateRecipe(db, receta);
-    const row = await products.createProduct(db, data, receta);
+    const precio = await calculatedPrice(db, receta);
+    const row = await products.createProduct(db, { ...data, precio }, receta);
     if (categorias?.length) await setOccasions(db, row.id, categorias);
     const { components } = await inventorySnapshot(db, componentIds([row]));
     return productDto(row, components, await catalogMetadata(db), true);
@@ -96,7 +119,8 @@ export function recipe(id, lines) {
       fail(409, 'El arreglo forma parte de pedidos abiertos.');
     }
     await validateRecipe(db, lines);
-    const row = await products.replaceRecipe(db, id, lines);
+    const precio = await calculatedPrice(db, lines);
+    const row = await products.replaceRecipe(db, id, lines, precio);
     const { components } = await inventorySnapshot(db, componentIds([row]));
     return productDto(row, components, await catalogMetadata(db), true);
   });

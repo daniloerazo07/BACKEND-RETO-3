@@ -110,11 +110,15 @@ test('autenticación, roles y sesión revocable', async () => {
 
 test('CRUD de arreglo y panel restringido', async () => {
   product = 'T' + randomBytes(4).toString('hex').toUpperCase();
-  const data = { id: product, nombre: 'Arreglo de prueba ' + product, precio: 19.99, categorias: ['gratitud'], receta: [{ componenteId: 'FLORERO', cantidad: 1 }] };
-  await call('/productos', { method: 'POST', cookie: admin, data, expected: 201 });
-  await call('/productos/' + product, { method: 'PUT', cookie: admin, data: { nombre: data.nombre, precio: 20.50 } });
+  const data = { id: product, nombre: 'Arreglo de prueba ' + product, categorias: ['gratitud'], receta: [{ componenteId: 'FLORERO', cantidad: 1 }] };
+  await call('/productos', { method: 'POST', cookie: admin, data: { ...data, precio: 0.01 }, expected: 400 });
+  const created = await call('/productos', { method: 'POST', cookie: admin, data, expected: 201 });
+  const latest = await prisma.detalleCompra.findFirst({ where: { componenteId: 'FLORERO', compra: { estado: 'REGISTRADA' } },
+    orderBy: [{ compra: { fecha: 'desc' } }, { compra: { fechaRegistro: 'desc' } }, { compraId: 'desc' }] });
+  assert.equal(created.data.precio, Number(latest.precioUnitario.times('1.5')));
+  await call('/productos/' + product, { method: 'PUT', cookie: admin, data: { nombre: data.nombre } });
   const published = (await call('/productos/' + product)).data;
-  assert.equal(published.precio, 20.50);
+  assert.equal(published.precio, created.data.precio);
   assert.deepEqual(published.categorias, ['gratitud']);
   assert.equal((await call('/admin/tablas', { cookie: admin })).data.length, 22);
   const meta = await call('/admin/tablas/usuario/meta', { cookie: admin });
@@ -165,7 +169,9 @@ test('recepción por especie, corrección trazable y receta con existencias vige
   assert.equal(await prisma.movimientoInventario.count({ where: { loteId: later, tipo: 'AJUSTE_POSITIVO' } }), 1);
   await call('/productos/' + product + '/receta', { method: 'PUT', cookie: admin,
     data: { receta: [{ componenteId: flower, cantidad: 2 }, { componenteId: 'CINTA', cantidad: 0.5 }] } });
-  assert.equal((await call('/productos/' + product)).data.cantidadFabricable, 6);
+  const updated = (await call('/productos/' + product)).data;
+  assert.equal(updated.cantidadFabricable, 6);
+  assert.equal(updated.precio, 7.5);
 });
 
 test('catálogo de 24 provincias, alta de ciudad y dirección por pedido', async () => {
@@ -201,7 +207,7 @@ test('tres pagos simulados, compra idempotente, FEFO, factura y entrega al compr
     orderIds.push(order.id);
     assert.equal(results[1].data.id, order.id);
     assert.equal(order.items[0].mensaje, 'Felicitaciones');
-    assert.equal(order.total, 20.5 + Number(process.env.DELIVERY_FEE ?? 3.50));
+    assert.equal(order.total, (await call('/productos/' + product)).data.precio + Number(process.env.DELIVERY_FEE ?? 3.50));
     assert.equal(order.pagos[0].estado, 'CONFIRMADO');
     assert.equal(order.pagos[0].observacion, 'Pago simulado confirmado');
     const path = '/pedidos/' + order.id;

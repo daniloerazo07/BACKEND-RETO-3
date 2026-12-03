@@ -15,8 +15,8 @@ export const createProduct = (db, data, recipe) => db.producto.create({
   data: { ...data, productoComponenteList: { create: recipe } }, include: recipeInclude
 });
 export const updateProduct = (db, id, data) => db.producto.update({ where: { id }, data, include: recipeInclude });
-export const replaceRecipe = (db, id, recipe) => db.producto.update({
-  where: { id }, data: { productoComponenteList: { deleteMany: {}, create: recipe } }, include: recipeInclude
+export const replaceRecipe = (db, id, recipe, precio) => db.producto.update({
+  where: { id }, data: { precio, productoComponenteList: { deleteMany: {}, create: recipe } }, include: recipeInclude
 });
 
 export function orderLinesForProduct(db, productoId) {

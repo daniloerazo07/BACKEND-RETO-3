@@ -19,7 +19,7 @@ function validImage(value) {
 
 export const productFields = () => [
   text('nombre', 2, 100), text('descripcion', 0, 500, true),
-  decimal('precio', 0.01), text('imagen', 0, 500, true)
+  text('imagen', 0, 500, true)
     .custom(value => value === '' || validImage(value)).withMessage('Usa una imagen local del catálogo o una URL HTTPS.')
     .customSanitizer(value => value || null),
   choice('estado', ['A', 'I']).optional(),
