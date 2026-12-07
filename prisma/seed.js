@@ -48,12 +48,14 @@ function secondaryAdministrator() {
 }
 
 async function createAdministrator(db, { id, correo, claveHash }) {
-  if (!claveHash) return;
   const existing = await db.usuario.findUnique({ where: { id }, select: { correo: true } });
   if (existing) {
-    if (existing.correo !== correo) throw new Error('El identificador de la cuenta inicial está ocupado.');
+    if (existing.correo !== correo) {
+      await db.usuario.update({ where: { id }, data: { correo } });
+    }
     return;
   }
+  if (!claveHash) return;
   await db.usuario.create({
     data: {
       id, correo, claveHash, nombre: 'Administración', apellido: 'Violetta',
