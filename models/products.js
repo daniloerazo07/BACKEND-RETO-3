@@ -12,7 +12,11 @@ export function listProducts(where, { skip, take }) {
 }
 export const findProduct = (id, db = prisma) => db.producto.findUnique({ where: { id }, include: recipeInclude });
 export const nextProductCode = async db => {
-  await db.$queryRaw`SELECT pg_advisory_xact_lock(hashtext('violetta-product-code-sequence')::bigint)`;
+  await db.$queryRaw`
+    WITH lock_guard AS MATERIALIZED (
+      SELECT pg_advisory_xact_lock(hashtext('violetta-product-code-sequence')::bigint)
+    )
+    SELECT 1 AS locked FROM lock_guard`;
   const products = await db.producto.findMany({ where: { id: { startsWith: 'PRD' } }, select: { id: true } });
   const highest = products.reduce((max, row) => {
     const match = /^PRD(\d+)$/.exec(row.id);

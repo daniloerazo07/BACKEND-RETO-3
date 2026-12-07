@@ -54,12 +54,17 @@ async function validateRecipe(db, recipe) {
   const ids = recipe.map(row => row.componenteId);
   if (new Set(ids).size !== ids.length) fail(400, 'Usa una sola línea por componente.');
   const components = await findComponents(db, ids);
+  const { components: balances } = await inventorySnapshot(db, ids);
   const byId = new Map(components.map(row => [row.id, row]));
   for (const row of recipe) {
     const component = byId.get(row.componenteId);
     if (component?.estado !== 'A') fail(409, 'Selecciona componentes activos.');
     if (component.unidad !== 'METRO' && !Number.isInteger(row.cantidad)) {
       fail(400, 'Usa cantidades enteras para tallos, unidades y paquetes.');
+    }
+    const available = balances.get(row.componenteId)?.disponible ?? money();
+    if (money(row.cantidad).gt(available)) {
+      fail(409, `Solo hay ${available.toString()} ${component.unidad.toLowerCase()} disponibles de ${component.nombre}.`);
     }
   }
 }
