@@ -47,11 +47,13 @@ function secondaryAdministrator() {
   return { id, correo: correo.toLowerCase(), claveHash };
 }
 
-async function createAdministrator(db, { id, correo, claveHash }) {
+async function createAdministrator(db, { id, correo, claveHash }, { updateExisting = false } = {}) {
   const existing = await db.usuario.findUnique({ where: { id }, select: { correo: true } });
   if (existing) {
-    if (existing.correo !== correo) {
-      await db.usuario.update({ where: { id }, data: { correo } });
+    if (updateExisting) {
+      await db.usuario.update({ where: { id }, data: { correo, claveHash } });
+    } else if (existing.correo !== correo) {
+      throw new Error('El identificador de la cuenta inicial está ocupado.');
     }
     return;
   }
@@ -75,17 +77,16 @@ async function initialize() {
     throw new Error('Los datos del administrador inicial no son válidos.');
   }
   const catalog = JSON.parse(await readFile(new URL('../data/productos.json', import.meta.url), 'utf8'));
-  const existing = await prisma.usuario.findUnique({ where: { id: adminId }, select: { id: true } });
-  if (!existing && (password.length < 12 || Buffer.byteLength(password, 'utf8') > 72)) {
+  if (password.length < 12 || Buffer.byteLength(password, 'utf8') > 72) {
     throw new Error('Configura SEED_ADMIN_PASSWORD con 12 caracteres o más y hasta 72 bytes.');
   }
-  const claveHash = existing ? null : await bcrypt.hash(password, 12);
+  const claveHash = await bcrypt.hash(password, 12);
 
   await prisma.$transaction(async db => {
     for (const [id, nombre] of [['CLI', 'CLIENTE'], ['EMP', 'EMPLEADO'], ['ADM', 'ADMINISTRADOR']]) {
       await db.rol.upsert({ where: { id }, create: { id, nombre }, update: {} });
     }
-    await createAdministrator(db, { id: adminId, correo: email, claveHash });
+    await createAdministrator(db, { id: adminId, correo: email, claveHash }, { updateExisting: true });
     if (secondary) await createAdministrator(db, secondary);
 
     for (const [id, nombre, tipo, unidad] of templates) {
