@@ -28,6 +28,16 @@ export async function initializeDestinations() {
 
 export const destinations = async (db = prisma) => (await readDocument('destinos', db)) ?? initial;
 
+export async function addProvince(provincia) {
+  const name = provincia.trim().replace(/\s+/g, ' ');
+  if (!name) fail(400, 'Escribe el nombre de la provincia.');
+  return updateDocument('destinos', initial, catalog => {
+    if (match(Object.keys(catalog), name)) fail(409, 'La provincia ya esta registrada.');
+    catalog[name] = [];
+    return true;
+  });
+}
+
 export async function addressLocation(db, provincia, ciudad) {
   const catalog = await destinations(db);
   const province = match(Object.keys(catalog), provincia);

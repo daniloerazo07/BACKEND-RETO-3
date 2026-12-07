@@ -19,6 +19,23 @@ const initial = {
 export const initializeOptions = () => updateDocument('catalogo', initial, () => false);
 export const catalogMetadata = async (db) => (await readDocument('catalogo', db)) ?? initial;
 
+const normalized = value => value.trim().replace(/\s+/g, ' ').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+
+export async function addOccasion({ nombre, detalle = '' }) {
+  const name = nombre.trim().replace(/\s+/g, ' ');
+  const id = normalized(name).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40).replace(/-+$/g, '');
+  if (!id) fail(400, 'El nombre debe incluir letras o numeros.');
+  const description = detalle.trim().replace(/\s+/g, ' ');
+  return updateDocument('catalogo', initial, catalog => {
+    if (catalog.ocasiones.some(row => row.id === id || normalized(row.nombre) === normalized(name))) {
+      fail(409, 'Ya existe una ocasion con ese nombre.');
+    }
+    catalog.ocasiones.push({ id, nombre: name, detalle: description });
+    catalog.ocasiones.sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
+    return true;
+  });
+}
+
 export async function options() {
   const { ocasiones } = await catalogMetadata();
   return {

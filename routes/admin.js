@@ -24,6 +24,8 @@ function validId(req, _res, next) {
 }
 
 adminRoutes.post('/ciudades', ...validated(text('provincia', 1, 60), text('ciudad', 1, 60)), createCity);
+adminRoutes.post('/provincias', ...validated(text('provincia', 2, 60)), admin.createProvince);
+adminRoutes.post('/ocasiones', ...validated(text('nombre', 2, 60), text('detalle', 0, 120, true)), admin.createOccasion);
 adminRoutes.get('/roles', admin.listRoles);
 adminRoutes.get('/usuarios', admin.listUsers);
 adminRoutes.post('/usuarios', ...validated(...registerFields(), roleFields()), admin.createUser);
