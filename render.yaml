@@ -6,7 +6,7 @@ services:
     region: ohio
     branch: main
     buildCommand: npm ci && npm run db:generate
-    startCommand: npm run db:deploy && npm run db:seed && npm start
+    startCommand: npm run db:seed && npm start
     healthCheckPath: /api/v1/salud
     envVars:
       - key: NODE_VERSION
@@ -20,7 +20,7 @@ services:
       - key: DATABASE_SCHEMA
         value: violetta_rda3
       - key: CORS_ORIGINS
-        value: https://violetta-rda3-web.onrender.com
+        value: https://violetta-rda3-web.onrender.com,https://daniloerazo07.github.io
       - key: JWT_SECRET
         generateValue: true
       - key: JWT_EXPIRES_SECONDS

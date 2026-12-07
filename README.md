@@ -30,7 +30,7 @@ Comprueba PostgreSQL en [localhost:5050/api/v1/salud](http://localhost:5050/api/
 | `DATABASE_URL` | Conexión a PostgreSQL. |
 | `DATABASE_SCHEMA` | Esquema explícito de la aplicación (por ejemplo `violetta_rda3`). |
 | `PORT` | Puerto HTTP. En local, `5050`. Render asigna el puerto del servicio. |
-| `CORS_ORIGINS` | Orígenes autorizados, separados por comas (`http://localhost:4200` en local, HTTPS en producción). |
+| `CORS_ORIGINS` | Orígenes HTTPS autorizados, separados por comas. En producción incluye `https://daniloerazo07.github.io` y, mientras siga activo, `https://violetta-rda3-web.onrender.com`. |
 | `JWT_SECRET` | Clave secreta (>= 32 caracteres) para firmar tokens JWT `HS256`. |
 | `JWT_EXPIRES_SECONDS` | Tiempo de vida del JWT en segundos (por defecto `28800`, equivalente a 8 horas). |
 | `DELIVERY_FEE` | Tarifa de domicilio en USD. Valor por defecto de 3.50. |
@@ -145,6 +145,6 @@ También puedes usar `pruebas.http` en Visual Studio Code.
 
 ## Render
 
-Conecta el repositorio `daniloerazo07/BACKEND-RETO-3` con la rama `main` y usa el Blueprint `render.yaml`. El servicio instala dependencias y genera Prisma; al arrancar crea el esquema `violetta_rda3` si hace falta, aplica migraciones y carga los datos iniciales antes de iniciar la API. La base de datos existente se referencia por su conexión interna de Render.
+Conecta el repositorio `daniloerazo07/BACKEND-RETO-3` con la rama `main` y usa el Blueprint `render.yaml`. El servicio instala dependencias, genera Prisma y carga datos iniciales antes de iniciar la API. El arranque no ejecuta migraciones ni altera la estructura de la base existente; ejecuta `npm run db:deploy` solo durante una configuración local inicial expresamente requerida.
 
-Configura `CORS_ORIGINS` en Render con el origen HTTPS exacto del frontend publicado. Render asigna `PORT` y la URL externa del servicio. El health check consulta `/api/v1/salud`. Mantén los secretos en las variables privadas del servicio.
+Configura `CORS_ORIGINS` en Render con los orígenes HTTPS exactos autorizados: el sitio de GitHub Pages `https://daniloerazo07.github.io` y, temporalmente, el frontend anterior de Render. Render asigna `PORT` y la URL externa del servicio. El health check consulta `/api/v1/salud`. Mantén los secretos en las variables privadas del servicio.
