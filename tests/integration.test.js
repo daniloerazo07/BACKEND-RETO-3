@@ -95,12 +95,8 @@ test('autenticación, roles y sesión revocable', async () => {
   }, body: JSON.stringify({ correo: first.correo, password }) });
   assert.equal(login.status, 200);
   const loginBody = await login.json();
-  assert.equal(typeof loginBody.token, 'string');
-  assert.equal(loginBody.token.split('.').length, 3);
-  const bearerRead = await fetch(base + '/api/v1/auth/me', {
-    headers: { authorization: 'Bearer ' + loginBody.token }
-  });
-  assert.equal(bearerRead.status, 200);
+  assert.equal(Object.hasOwn(loginBody, 'token'), false);
+  assert.equal(loginBody.usuario.correo, first.correo);
   const cookie = login.headers.get('set-cookie');
   assert.match(cookie, /HttpOnly/);
   assert.match(cookie, /SameSite=Lax/);

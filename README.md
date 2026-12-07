@@ -101,7 +101,7 @@ El esquema conserva sus 8 claves primarias compuestas y 30 relaciones foráneas.
 
 ## Autenticación y permisos (JWT)
 
-La API implementa autenticación mediante **JSON Web Tokens (JWT)** firmados con `HS256` (`jsonwebtoken`). Al iniciar sesión (`POST /api/v1/auth/login`) o registrarse (`POST /api/v1/auth/register`), el servidor devuelve `{ token, usuario, expiraEn }` y el cliente Angular envía `Authorization: Bearer <token>` en las rutas protegidas (además de soportar la cookie HTTP-only). Al cerrar sesión (`POST /api/v1/auth/logout`), el identificador `jti` del token se registra en PostgreSQL como revocado.
+La API implementa autenticación mediante **JSON Web Tokens (JWT)** firmados con `HS256` (`jsonwebtoken`). Al iniciar sesión (`POST /api/v1/auth/login`) o registrarse (`POST /api/v1/auth/register`), el servidor emite el JWT en una cookie `HttpOnly`, `Secure` y `SameSite=None` en producción; el cuerpo devuelve solo `{ usuario, expiraEn }`. Angular envía esa cookie con credenciales y restaura la sesión consultando `/api/v1/auth/me`. El token no se expone a JavaScript ni se almacena en `localStorage` o `sessionStorage`. Al cerrar sesión (`POST /api/v1/auth/logout`), el identificador `jti` del token se registra en PostgreSQL como revocado.
 
 El registro público asigna `CLI` y concede acceso a recursos propios. El rol `EMP` atiende operaciones. El rol `ADM` administra usuarios, catálogo y las consultas autorizadas. La API aplica bcrypt, validación y sanitización de datos, límite de peticiones, Helmet, CORS con lista explícita y transacciones para operaciones relacionadas.
 
