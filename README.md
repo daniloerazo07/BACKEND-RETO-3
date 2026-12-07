@@ -2,9 +2,8 @@
 
 API REST de la tienda académica de arreglos florales. Gestiona catálogo, cuentas, roles, carrito, pedidos, inventario y comprobantes de prueba.
 
-- [Frontend en GitHub](https://github.com/EstebanSimbana/PROYECTO_FINAL)
-- [Tienda en GitHub Pages](https://estebansimbana.github.io/PROYECTO_FINAL/)
-- [Estado de la API y PostgreSQL en Render](https://violetta-floristeria-api.onrender.com/api/v1/salud)
+- [Frontend en GitHub](https://github.com/daniloerazo07/FRONTEND-RETO-3)
+- [Backend en GitHub](https://github.com/daniloerazo07/BACKEND-RETO-3)
 
 ## Ejecutar en local
 
@@ -146,6 +145,6 @@ También puedes usar `pruebas.http` en Visual Studio Code.
 
 ## Render
 
-Conecta el repositorio del backend con la rama `main`. Los comandos del servicio son `npm ci && npm run db:generate` para compilar y `npm run db:seed && npm start` para iniciar sobre el esquema existente. `render.yaml` documenta el servicio y referencia la conexión privada a PostgreSQL.
+Conecta el repositorio `daniloerazo07/BACKEND-RETO-3` con la rama `main` y usa el Blueprint `render.yaml`. El servicio instala dependencias y genera Prisma; al arrancar crea el esquema `violetta_rda3` si hace falta, aplica migraciones y carga los datos iniciales antes de iniciar la API. La base de datos existente se referencia por su conexión interna de Render.
 
-El origen de Pages autorizado es `https://estebansimbana.github.io`. Render usa el esquema `violetta` de la instancia PostgreSQL disponible en el proyecto y comprueba `/api/v1/salud`. Usa la configuración privada de Render para las credenciales.
+Configura `CORS_ORIGINS` en Render con el origen HTTPS exacto del frontend publicado. Render asigna `PORT` y la URL externa del servicio. El health check consulta `/api/v1/salud`. Mantén los secretos en las variables privadas del servicio.
