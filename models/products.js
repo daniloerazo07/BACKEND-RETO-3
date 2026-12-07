@@ -11,6 +11,16 @@ export function listProducts(where, { skip, take }) {
   ]);
 }
 export const findProduct = (id, db = prisma) => db.producto.findUnique({ where: { id }, include: recipeInclude });
+export const nextProductCode = async db => {
+  await db.$queryRaw`SELECT pg_advisory_xact_lock(hashtext('violetta-product-code-sequence')::bigint)`;
+  const products = await db.producto.findMany({ where: { id: { startsWith: 'PRD' } }, select: { id: true } });
+  const highest = products.reduce((max, row) => {
+    const match = /^PRD(\d+)$/.exec(row.id);
+    return match ? Math.max(max, Number(match[1])) : max;
+  }, 0);
+  const id = 'PRD' + String(highest + 1).padStart(3, '0');
+  return id.length <= 10 ? id : null;
+};
 export const createProduct = (db, data, recipe) => db.producto.create({
   data: { ...data, productoComponenteList: { create: recipe } }, include: recipeInclude
 });

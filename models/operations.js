@@ -2,7 +2,12 @@ import { prisma } from '../config/prisma.js';
 
 export const vendors = () => prisma.proveedor.findMany({
   orderBy: { razonSocial: 'asc' },
-  include: { proveedorComponenteList: { select: { componenteId: true, estado: true } } }
+  include: {
+    proveedorComponenteList: { select: { componenteId: true, estado: true } },
+    compraList: {
+      where: { estado: 'REGISTRADA' }, select: { fecha: true }, orderBy: { fecha: 'asc' }, take: 1
+    }
+  }
 });
 export const createVendor = data => prisma.proveedor.create({ data });
 export const editVendor = (id, data) => prisma.proveedor.update({ where: { id }, data });

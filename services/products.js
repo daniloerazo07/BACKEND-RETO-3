@@ -88,13 +88,15 @@ async function calculatedPrice(db, recipe) {
 
 export function create({ receta, categorias, ...data }) {
   return transaction(async db => {
+    const id = await products.nextProductCode(db);
+    if (!id) fail(409, 'Se alcanzó el máximo de códigos de arreglos disponibles.');
     await validateRecipe(db, receta);
     const precio = await calculatedPrice(db, receta);
-    const row = await products.createProduct(db, { ...data, precio }, receta);
+    const row = await products.createProduct(db, { ...data, id, precio }, receta);
     if (categorias?.length) await setOccasions(db, row.id, categorias);
     const { components } = await inventorySnapshot(db, componentIds([row]));
     return productDto(row, components, await catalogMetadata(db), true);
-  });
+  }, 'ReadCommitted');
 }
 
 export function edit(id, { categorias, ...data }) {

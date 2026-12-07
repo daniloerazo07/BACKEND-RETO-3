@@ -15,7 +15,12 @@ export async function deactivateComponent(req, res) {
   res.sendStatus(204);
 }
 
-export const vendors = async (_req, res) => res.json({ data: await repository.vendors() });
+export const vendors = async (_req, res) => {
+  const rows = await repository.vendors();
+  res.json({ data: rows.map(({ compraList, ...vendor }) => ({
+    ...vendor, antiguedadDesde: compraList[0]?.fecha ?? null
+  })) });
+};
 export const createVendor = async (req, res) => res.status(201).json({ data: await repository.createVendor(req.input) });
 export const updateVendor = async (req, res) => res.json({ data: await repository.editVendor(req.params.id, req.input) });
 export const vendorComponents = async (req, res) => res.json({ data: await operations.vendorComponents(req.params.id, req.input.componentes) });
