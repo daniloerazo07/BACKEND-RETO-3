@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import 'dotenv/config';
 
 function origin(value) {
@@ -48,8 +49,18 @@ if (production && externalOrigins.some(value => !value.startsWith('https://'))) 
   throw new Error('CORS_ORIGINS debe usar HTTPS en producción.');
 }
 
+const jwtSecret = process.env.JWT_SECRET?.trim() || (production ? '' : randomBytes(32).toString('hex'));
+if (jwtSecret.length < 32) {
+  throw new Error('Configura JWT_SECRET con al menos 32 caracteres.');
+}
+const jwtExpiresSeconds = Number(process.env.JWT_EXPIRES_SECONDS ?? 8 * 60 * 60);
+if (!Number.isInteger(jwtExpiresSeconds) || jwtExpiresSeconds < 60 || jwtExpiresSeconds > 30 * 24 * 3600) {
+  throw new Error('JWT_EXPIRES_SECONDS debe ser un entero entre 60 y 2592000.');
+}
+
 export const env = {
   port, production, ownOrigins, externalOrigins,
+  jwtSecret, jwtExpiresSeconds,
   deliveryFee: decimalSetting('DELIVERY_FEE', '3.50', 99999),
   iva: decimalSetting('IVA_PORCENTAJE', '0', 100),
   databaseUrl

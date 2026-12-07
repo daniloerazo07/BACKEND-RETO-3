@@ -2,6 +2,7 @@ import { body } from 'express-validator';
 
 export const codePattern = /^[A-Z0-9][A-Z0-9_-]{0,9}$/;
 export const telephonePattern = /^\+?\d{7,14}$/;
+// eslint-disable-next-line no-control-regex
 const plainText = /^[^\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F<>]*$/u;
 
 export function text(field, min, max, optional = false) {

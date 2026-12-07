@@ -2,9 +2,9 @@ import { login, openSession, register, revokeSession } from '../services/auth.js
 import { cookieName, cookieOptions, sessionToken } from '../middleware/session.js';
 
 async function sendSession(req, res, user, status) {
-  const { token, lifetime } = await openSession(user.id, sessionToken(req));
+  const { token, lifetime } = await openSession(user, sessionToken(req));
   res.cookie(cookieName, token, { ...cookieOptions, maxAge: lifetime });
-  return res.status(status).json({ usuario: user, expiraEn: lifetime / 1000 });
+  return res.status(status).json({ token, usuario: user, expiraEn: lifetime / 1000 });
 }
 
 export const signIn = async (req, res) => sendSession(req, res, await login(req.input), 200);

@@ -29,9 +29,11 @@ Comprueba PostgreSQL en [localhost:5050/api/v1/salud](http://localhost:5050/api/
 | Variable | Finalidad |
 |---|---|
 | `DATABASE_URL` | Conexión a PostgreSQL. |
-| `DATABASE_SCHEMA` | Esquema explícito de la aplicación. El despliegue usa `violetta`. |
+| `DATABASE_SCHEMA` | Esquema explícito de la aplicación (por ejemplo `violetta_rda3`). |
 | `PORT` | Puerto HTTP. En local, `5050`. Render asigna el puerto del servicio. |
-| `CORS_ORIGINS` | Orígenes autorizados, separados por comas. |
+| `CORS_ORIGINS` | Orígenes autorizados, separados por comas (`http://localhost:4200` en local, HTTPS en producción). |
+| `JWT_SECRET` | Clave secreta (>= 32 caracteres) para firmar tokens JWT `HS256`. |
+| `JWT_EXPIRES_SECONDS` | Tiempo de vida del JWT en segundos (por defecto `28800`, equivalente a 8 horas). |
 | `DELIVERY_FEE` | Tarifa de domicilio en USD. Valor por defecto de 3.50. |
 | `IVA_PORCENTAJE` | Tasa académica para comprobantes. Valor por defecto de 0. |
 | `SEED_ADMIN_EMAIL`, `SEED_ADMIN_ID`, `SEED_ADMIN_PASSWORD` | Cuenta administradora inicial para una base vacía. |
@@ -98,9 +100,9 @@ El rol administrador tiene una sección dinámica por cada una de las 22 tablas 
 
 El esquema conserva sus 8 claves primarias compuestas y 30 relaciones foráneas. Las sesiones, los destinos de las 24 provincias y los metadatos de ocasiones usan documentos privados de la misma base mediante la API de objetos grandes de PostgreSQL. La propiedad del documento se comprueba mediante su identificador de aplicación y esquema antes de actualizarlo. Las escrituras concurrentes del mismo documento se coordinan con un bloqueo transaccional. Las direcciones reales y sus copias de entrega siguen en `direccion` y `entrega`. Para respaldar todo el despliegue, el volcado debe incluir los objetos grandes.
 
-## Autenticación y permisos
+## Autenticación y permisos (JWT)
 
-Para el criterio de autenticación, el docente indicó sesiones de servidor con identificador opaco. La API almacena su huella en PostgreSQL. El navegador envía la cookie HTTP-only con `credentials: 'include'` y consulta `GET /auth/me` al recargar. En producción la cookie usa `Secure`, `SameSite=None`, `Partitioned` y prefijo `__Host-`. El cierre de sesión revoca el identificador en PostgreSQL. La cookie tiene una vigencia máxima de un año y las sesiones sobreviven a reinicios de Render.
+La API implementa autenticación mediante **JSON Web Tokens (JWT)** firmados con `HS256` (`jsonwebtoken`). Al iniciar sesión (`POST /api/v1/auth/login`) o registrarse (`POST /api/v1/auth/register`), el servidor devuelve `{ token, usuario, expiraEn }` y el cliente Angular envía `Authorization: Bearer <token>` en las rutas protegidas (además de soportar la cookie HTTP-only). Al cerrar sesión (`POST /api/v1/auth/logout`), el identificador `jti` del token se registra en PostgreSQL como revocado.
 
 El registro público asigna `CLI` y concede acceso a recursos propios. El rol `EMP` atiende operaciones. El rol `ADM` administra usuarios, catálogo y las consultas autorizadas. La API aplica bcrypt, validación y sanitización de datos, límite de peticiones, Helmet, CORS con lista explícita y transacciones para operaciones relacionadas.
 

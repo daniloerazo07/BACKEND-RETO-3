@@ -94,15 +94,21 @@ test('autenticación, roles y sesión revocable', async () => {
     'Content-Type': 'application/json', 'X-Violetta-Request': '1'
   }, body: JSON.stringify({ correo: first.correo, password }) });
   assert.equal(login.status, 200);
-  assert.ok(!('token' in await login.json()));
+  const loginBody = await login.json();
+  assert.equal(typeof loginBody.token, 'string');
+  assert.equal(loginBody.token.split('.').length, 3);
+  const bearerRead = await fetch(base + '/api/v1/auth/me', {
+    headers: { authorization: 'Bearer ' + loginBody.token }
+  });
+  assert.equal(bearerRead.status, 200);
   const cookie = login.headers.get('set-cookie');
   assert.match(cookie, /HttpOnly/);
   assert.match(cookie, /SameSite=Lax/);
   const read = await fetch(base + '/api/v1/auth/me', { headers: { cookie: cookie.split(';')[0] } });
   assert.equal(read.status, 200);
-  const secondSession = (await call('/auth/login', { method: 'POST', data: { correo: first.correo, password } })).cookie;
-  await call('/auth/logout', { method: 'POST', cookie: secondSession, expected: 204 });
-  await call('/auth/me', { cookie: secondSession, expected: 401 });
+  const secondLogin = await call('/auth/login', { method: 'POST', data: { correo: first.correo, password } });
+  await call('/auth/logout', { method: 'POST', cookie: secondLogin.cookie, expected: 204 });
+  await call('/auth/me', { cookie: secondLogin.cookie, expected: 401 });
   const stored = await prisma.usuario.findUnique({ where: { id: first.cedula } });
   assert.match(stored.claveHash, /^\$2[aby]\$12\$/);
   assert.notEqual(stored.claveHash, password);

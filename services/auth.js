@@ -1,41 +1,60 @@
-import { createHash, randomBytes } from 'node:crypto';
-import { readDocument, updateDocument } from '../models/documents.js';
+import { randomBytes, randomUUID } from 'node:crypto';
+import jwt from 'jsonwebtoken';
 import bcrypt from 'bcryptjs';
+import { env } from '../config/env.js';
+import { readDocument, updateDocument } from '../models/documents.js';
 import { createUser, findCredentials, userDto } from '../models/users.js';
 import { fail } from '../utils/http.js';
 
-const lifetime = 365 * 24 * 60 * 60 * 1000;
 const dummyHash = bcrypt.hash(randomBytes(32).toString('base64url'), 12);
-const digest = token => createHash('sha256').update(token).digest('hex');
-const valid = token => typeof token === 'string' && /^[\w-]{43}$/.test(token);
+const jwtIssuer = 'violetta-api';
+const jwtAudience = 'violetta-frontend';
 
-export async function openSession(userId, previous) {
-  const token = randomBytes(32).toString('base64url');
-  const now = Date.now();
-  await updateDocument('sesiones', {}, sessions => {
-    for (const [key, session] of Object.entries(sessions)) {
-      if (session.expires <= now) delete sessions[key];
-    }
-    if (valid(previous)) delete sessions[digest(previous)];
-    sessions[digest(token)] = { userId, expires: now + lifetime };
-    return true;
-  });
+function verifyToken(token) {
+  if (typeof token !== 'string' || !token.includes('.')) return undefined;
+  try {
+    const payload = jwt.verify(token, env.jwtSecret, {
+      algorithms: ['HS256'],
+      issuer: jwtIssuer,
+      audience: jwtAudience
+    });
+    if (typeof payload !== 'object' || !payload?.sub || !payload?.jti) return undefined;
+    return payload;
+  } catch {
+    return undefined;
+  }
+}
+
+export async function openSession(user, previous) {
+  const jti = randomUUID();
+  const lifetime = env.jwtExpiresSeconds * 1000;
+  const token = jwt.sign(
+    { sub: user.id, roles: user.roles, rol: user.rol, jti },
+    env.jwtSecret,
+    { algorithm: 'HS256', expiresIn: env.jwtExpiresSeconds, issuer: jwtIssuer, audience: jwtAudience }
+  );
+  if (previous) await revokeSession(previous);
   return { token, lifetime };
 }
 
 export async function getSession(token) {
-  if (!valid(token)) return undefined;
-  const sessions = await readDocument('sesiones');
-  const session = sessions?.[digest(token)];
-  return session?.expires > Date.now() ? session : undefined;
+  const payload = verifyToken(token);
+  if (!payload) return undefined;
+  const revoked = await readDocument('sesiones_revocadas');
+  if (revoked?.[payload.jti] > Date.now()) return undefined;
+  return { userId: payload.sub, roles: payload.roles, jti: payload.jti, exp: payload.exp };
 }
 
 export async function revokeSession(token) {
-  if (!valid(token)) return;
-  await updateDocument('sesiones', {}, sessions => {
-    const key = digest(token);
-    if (!sessions[key]) return false;
-    delete sessions[key];
+  const payload = verifyToken(token);
+  if (!payload) return;
+  const now = Date.now();
+  const expiresAt = (payload.exp ?? Math.floor(now / 1000) + env.jwtExpiresSeconds) * 1000;
+  await updateDocument('sesiones_revocadas', {}, revoked => {
+    for (const [key, exp] of Object.entries(revoked)) {
+      if (exp <= now) delete revoked[key];
+    }
+    revoked[payload.jti] = expiresAt;
     return true;
   });
 }

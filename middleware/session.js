@@ -7,7 +7,10 @@ export const cookieName = env.production ? '__Host-violetta' : 'violetta_sid';
 export const cookieOptions = { httpOnly: true, secure: env.production, sameSite: env.production ? 'none' : 'lax', partitioned: env.production, path: '/' };
 export function sessionToken(req) {
   const header = req.get('authorization');
-  if (header) return /^Bearer ([\w-]{43})$/.exec(header)?.[1];
+  if (header) {
+    const match = /^Bearer\s+(\S+)$/.exec(header.trim());
+    return match?.[1];
+  }
   return (req.get('cookie') ?? '').split(/;\s*/).find(value => value.startsWith(cookieName + '='))?.slice(cookieName.length + 1);
 }
 
