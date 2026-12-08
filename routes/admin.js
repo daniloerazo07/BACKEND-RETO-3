@@ -6,7 +6,7 @@ import { summary } from '../controllers/operations.js';
 import { allow, authenticated } from '../middleware/session.js';
 import { validated } from '../middleware/security.js';
 import { createCity } from '../controllers/customer.js';
-import { choice, registerFields, text } from '../validators/common.js';
+import { choice, decimal, registerFields, text } from '../validators/common.js';
 import { fail } from '../utils/http.js';
 
 export const adminRoutes = Router();
@@ -14,6 +14,11 @@ adminRoutes.use(authenticated, allow('ADM', 'EMP'));
 adminRoutes.get('/resumen', summary);
 adminRoutes.get('/productos', adminList);
 adminRoutes.use(allow('ADM'));
+adminRoutes.get('/configuracion-comercial', admin.businessSettings);
+adminRoutes.put('/configuracion-comercial', ...validated(
+  decimal('ivaPorcentaje', 0, 100),
+  decimal('deliveryFee', 0, 99999)
+), admin.updateBusinessSettingsController);
 const roleFields = () => body('roles').isArray({ min: 1, max: 3 }).bail().custom(values =>
   new Set(values).size === values.length && values.every(value => ['CLI', 'ADM', 'EMP'].includes(value))
 ).withMessage('Selecciona entre uno y tres roles diferentes.');

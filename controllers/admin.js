@@ -4,6 +4,7 @@ import * as tables from '../factories/tables.js';
 import { paginate } from '../utils/http.js';
 import { addProvince } from '../services/destinations.js';
 import { addOccasion } from '../services/options.js';
+import { getBusinessSettings, updateBusinessSettings } from '../services/business-config.js';
 
 export const listRoles = async (_req, res) => res.json({ data: await roleList() });
 export const listUsers = async (req, res) => res.json(await admin.users(paginate(req.query), req.query.q));
@@ -16,3 +17,6 @@ export const table = async (req, res) => res.json(await tables.list(req.params.t
 export const row = async (req, res) => res.json({ data: await tables.row(req.params.tabla, req.params.id) });
 export const createProvince = async (req, res) => res.status(201).json({ data: await addProvince(req.input.provincia) });
 export const createOccasion = async (req, res) => res.status(201).json({ data: await addOccasion(req.input) });
+export const businessSettings = async (_req, res) => res.json({ data: await getBusinessSettings() });
+export const updateBusinessSettingsController = async (req, res) =>
+  res.json({ data: await updateBusinessSettings(req.input) });

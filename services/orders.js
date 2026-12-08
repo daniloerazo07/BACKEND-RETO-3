@@ -1,10 +1,10 @@
 import { createHash } from 'node:crypto';
-import { env } from '../config/env.js';
 import * as orders from '../models/orders.js';
 import * as cart from '../models/cart.js';
 import { active as activeAddress } from '../models/addresses.js';
 import { inventorySnapshot, updateReservations } from '../models/inventory.js';
 import { transaction } from '../models/transaction.js';
+import { getBusinessSettings } from './business-config.js';
 import { requirements, reserveForOrder, consume } from './inventory.js';
 import { amount, calendarDate, checkedMoney, code, money, sum, today } from '../utils/domain.js';
 import { fail, pageResponse } from '../utils/http.js';
@@ -106,7 +106,7 @@ export function checkout(user, input, key) {
       fail(400, 'Las dedicatorias deben corresponder a los arreglos de tu carrito.');
     }
     const entrega = await deliveryData(db, usuarioId, input.entrega);
-    const costoEnvio = money(env.deliveryFee);
+    const costoEnvio = money((await getBusinessSettings(db)).deliveryFee);
     const needs = await requirements(db, lines);
     const total = checkedMoney(sum(lines.map(row => row.producto.precio.times(row.cantidad))).plus(costoEnvio));
     if (input.metodoPago !== 'TARJETA') fail(400, 'Usa el pago simulado de Violetta.');
@@ -270,8 +270,8 @@ export function invoice(id, user, data) {
   });
 }
 
-function emitInvoice(db, order, data) {
-  const porcentajeIva = money(env.iva);
+async function emitInvoice(db, order, data) {
+  const porcentajeIva = money((await getBusinessSettings(db)).ivaPorcentaje);
   const factor = porcentajeIva.div(100).plus(1);
   const base = gross => gross.div(factor).toDecimalPlaces(2);
   const lines = order.detallePedidoList.map(row => {

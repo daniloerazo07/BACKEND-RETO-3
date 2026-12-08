@@ -4,7 +4,7 @@ import * as cart from '../models/cart.js';
 import { inventorySnapshot } from '../models/inventory.js';
 import { findProduct } from '../models/products.js';
 import { transaction } from '../models/transaction.js';
-import { env } from '../config/env.js';
+import { getBusinessSettings } from './business-config.js';
 import { catalogMetadata } from './options.js';
 import { productDto } from './products.js';
 import { requirements } from './inventory.js';
@@ -16,13 +16,14 @@ export async function getCart(usuarioId, db) {
   const ids = [...new Set(rows.flatMap(row => row.producto.productoComponenteList.map(line => line.componenteId)))];
   const { components } = await inventorySnapshot(db, ids);
   const metadata = await catalogMetadata(db);
+  const settings = await getBusinessSettings(db);
   const items = rows.map(row => {
     const price = row.producto.precio.times(row.cantidad);
     const product = productDto(row.producto, components, metadata);
     return { producto: product, cantidad: row.cantidad, totalLinea: amount(price) };
   });
   const subtotal = sum(rows.map(row => row.producto.precio.times(row.cantidad)));
-  const shipping = money(items.length ? env.deliveryFee : 0);
+  const shipping = money(items.length ? settings.deliveryFee : 0);
   const updatedAt = rows.reduce((last, item) => {
     const value = item.fechaActualizacion ?? item.fechaAgregado;
     return !last || value > last ? value : last;

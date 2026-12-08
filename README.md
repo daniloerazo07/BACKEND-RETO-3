@@ -33,8 +33,8 @@ Comprueba PostgreSQL en [localhost:5050/api/v1/salud](http://localhost:5050/api/
 | `CORS_ORIGINS` | Orígenes HTTPS autorizados, separados por comas. En producción incluye `https://daniloerazo07.github.io` y, mientras siga activo, `https://violetta-rda3-web.onrender.com`. |
 | `JWT_SECRET` | Clave secreta (>= 32 caracteres) para firmar tokens JWT `HS256`. |
 | `JWT_EXPIRES_SECONDS` | Tiempo de vida del JWT en segundos (por defecto `28800`, equivalente a 8 horas). |
-| `DELIVERY_FEE` | Tarifa de domicilio en USD. Valor por defecto de 3.50. |
-| `IVA_PORCENTAJE` | Tasa académica para comprobantes. Valor por defecto de 0. |
+| `DELIVERY_FEE` | Tarifa inicial de domicilio en USD (3.50 por defecto); después se puede editar desde Administración → Configuración comercial. |
+| `IVA_PORCENTAJE` | Tasa inicial de IVA para comprobantes (0 por defecto); después se puede editar desde Administración → Configuración comercial. |
 | `SEED_ADMIN_EMAIL`, `SEED_ADMIN_ID`, `SEED_ADMIN_PASSWORD` | Cuenta administradora inicial para una base vacía. |
 | `SEED_SECONDARY_ADMIN` | Alta opcional administrada en el entorno privado. El valor JSON contiene `id`, `correo` y `claveHash` bcrypt de coste 12. El seed conserva el acceso de las cuentas existentes. |
 
@@ -97,7 +97,7 @@ El rol administrador tiene una sección dinámica por cada una de las 22 tablas 
 | `factura` | Facturas | Consultar y anular comprobantes académicos |
 | `detalle_factura` | Detalles de factura | Consultar las líneas y totales emitidos |
 
-El esquema conserva sus 8 claves primarias compuestas y 30 relaciones foráneas. Las sesiones, los destinos de las 24 provincias y los metadatos de ocasiones usan documentos privados de la misma base mediante la API de objetos grandes de PostgreSQL. La propiedad del documento se comprueba mediante su identificador de aplicación y esquema antes de actualizarlo. Las escrituras concurrentes del mismo documento se coordinan con un bloqueo transaccional. Las direcciones reales y sus copias de entrega siguen en `direccion` y `entrega`. Para respaldar todo el despliegue, el volcado debe incluir los objetos grandes.
+El esquema conserva sus 8 claves primarias compuestas y 30 relaciones foráneas. Las sesiones, los destinos de las 24 provincias, los metadatos de ocasiones y la configuración comercial usan documentos privados de la misma base mediante la API de objetos grandes de PostgreSQL. La propiedad del documento se comprueba mediante su identificador de aplicación y esquema antes de actualizarlo. Las escrituras concurrentes del mismo documento se coordinan con un bloqueo transaccional. Las direcciones reales y sus copias de entrega siguen en `direccion` y `entrega`. Para respaldar todo el despliegue, el volcado debe incluir los objetos grandes.
 
 ## Autenticación y permisos (JWT)
 
@@ -132,6 +132,7 @@ Prefijo recomendado `/api/v1`. También está disponible `/api`. En POST, PUT, P
 | Compras y proveedores | GET y POST `/compras`, GET y PATCH `/compras/:id`, GET y POST `/proveedores`, PUT `/proveedores/:id/componentes` | EMPLEADO o ADMINISTRADOR |
 | Mantenimiento | POST `/componentes`, PUT y DELETE `/componentes/:id`, DELETE `/proveedores/:id` | ADMINISTRADOR |
 | Panel operativo | GET `/admin/resumen` y `/admin/productos` | EMPLEADO o ADMINISTRADOR |
+| Configuración comercial | GET y PUT `/admin/configuracion-comercial` | ADMINISTRADOR |
 | Roles | GET `/admin/roles`, GET y POST `/admin/usuarios`, PATCH `/admin/usuarios/:id/estado`, PUT `/admin/usuarios/:id/roles` | ADMINISTRADOR |
 | Consulta del MER | GET `/admin/tablas`, `/admin/tablas/:tabla/meta`, `/admin/tablas/:tabla` y `/admin/tablas/:tabla/:id` | ADMINISTRADOR |
 
