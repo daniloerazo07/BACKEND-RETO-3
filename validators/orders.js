@@ -10,31 +10,19 @@ const deliveryFields = new Set([
   'tipo', 'fechaProgramada', 'franja', 'instruccion', 'direccionId', 'nombreDestinatario', 'telefonoDestinatario'
 ]);
 
-const delivery = types => [
-  body('entrega').isObject({ strict: true }).bail().custom(value => Object.keys(value).every(key => deliveryFields.has(key)))
-    .withMessage('Revisa los campos de entrega.'),
-  choice('entrega.tipo', types), dateField('entrega.fechaProgramada'),
-  choice('entrega.franja', timeSlots).optional(), text('entrega.instruccion', 0, 500, true),
-  integer('entrega.direccionId', 2147483647).optional(), text('entrega.nombreDestinatario', 1, 100, true),
-  text('entrega.telefonoDestinatario', 7, 15, true).matches(telephonePattern).withMessage('Ingresa un teléfono válido.')
-];
-
 export const checkoutFields = () => [
   choice('metodoPago', methods), text('observacion', 0, 500, true),
-  decimal('totalCotizado', 0, 99999999.99).optional(), ...delivery(['DOMICILIO']),
+  decimal('totalCotizado', 0, 99999999.99).optional(),
+  body('entrega').isObject({ strict: true }).bail().custom(value => Object.keys(value).every(key => deliveryFields.has(key)))
+    .withMessage('Revisa los campos de entrega.'),
+  choice('entrega.tipo', ['DOMICILIO']), dateField('entrega.fechaProgramada'),
+  choice('entrega.franja', timeSlots).optional(), text('entrega.instruccion', 0, 500, true),
+  integer('entrega.direccionId', 2147483647).optional(), text('entrega.nombreDestinatario', 1, 100, true),
+  text('entrega.telefonoDestinatario', 7, 15, true).matches(telephonePattern).withMessage('Ingresa un teléfono válido.'),
   body('dedicatorias').optional().isArray({ max: 100 }).bail().custom(value => value.every(row =>
     row && typeof row === 'object' && !Array.isArray(row) && Object.keys(row).every(key => ['productoId', 'mensaje'].includes(key))
   )).withMessage('Revisa las dedicatorias del pedido.'),
   codeField('dedicatorias.*.productoId'), text('dedicatorias.*.mensaje', 1, 250)
-];
-
-export const registerOrderFields = () => [
-  body('clienteId').isString().bail().matches(/^\d{10}$/).withMessage('Selecciona un cliente.'),
-  text('observacion', 0, 500, true), ...delivery(['DOMICILIO', 'RETIRO']),
-  body('items').isArray({ min: 1, max: 100 }).bail().custom(rows => rows.every(row =>
-    row && typeof row === 'object' && !Array.isArray(row) && Object.keys(row).every(key => ['productoId', 'cantidad', 'mensaje'].includes(key))
-  )).withMessage('Agrega arreglos y cantidades válidas al pedido.'),
-  codeField('items.*.productoId'), integer('items.*.cantidad'), text('items.*.mensaje', 0, 250, true)
 ];
 
 export const invoiceFields = () => [

@@ -129,8 +129,7 @@ Prefijo recomendado `/api/v1`. También está disponible `/api`. En POST, PUT, P
 | Seguimiento | GET `/pedidos/:id`, `/pedidos/:id/historial`, `/pedidos/:id/entrega` y PATCH `/pedidos/:id/cancelar` | Propietario o personal |
 | Recepción del cliente | PATCH `/pedidos/:id/recibir` | CLIENTE propietario del pedido enviado |
 | Orden de producción | GET `/pedidos/:id/produccion` | EMPLEADO o ADMINISTRADOR |
-| Operación | GET `/pedidos` y PATCH `/pedidos/:id/estado` | EMPLEADO o ADMINISTRADOR |
-| Registro manual de pedidos | POST `/pedidos/registro`, GET `/pedidos/clientes` y GET `/pedidos/clientes/:id/direcciones` | EMPLEADO o ADMINISTRADOR |
+| Operación | GET `/pedidos` con filtros `pedidoId`, `cliente`, `estado`, `desde`, `hasta` y PATCH `/pedidos/:id/estado` | EMPLEADO o ADMINISTRADOR |
 | Reposición de arreglos | GET `/productos/reabastecidos` y PATCH `/productos/:id/reactivacion` | ADMINISTRADOR |
 | Pagos | POST `/pedidos/:id/pagos` y PATCH `/pedidos/:id/pagos/:pagoId/referencia` | CLIENTE propietario |
 | Historial de pagos | GET `/pagos` con fecha de registro, fecha de confirmación, estado, referencia y monto | EMPLEADO o ADMINISTRADOR |

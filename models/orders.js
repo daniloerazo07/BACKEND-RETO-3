@@ -2,7 +2,6 @@ import { prisma } from '../config/prisma.js';
 import { recipeInclude } from './products.js';
 
 const newest = [{ fecha: 'desc' }, { id: 'desc' }];
-const activeCustomer = { estado: 'ACTIVO', usuarioRolList: { some: { rolId: 'CLI', estado: 'A', rol: { estado: 'A' } } } };
 const orderInclude = {
   detallePedidoList: { include: { producto: { include: recipeInclude } }, orderBy: { productoId: 'asc' } },
   historialEstadoPedidoList: { orderBy: newest },
@@ -13,15 +12,6 @@ const orderInclude = {
 };
 
 export const findOrder = (id, db = prisma) => db.pedido.findUnique({ where: { id }, include: orderInclude });
-export const findCustomer = (id, db = prisma) => db.usuario.findFirst({ where: { id, ...activeCustomer }, select: { id: true } });
-export function listCustomers({ skip, take }) {
-  return Promise.all([
-    prisma.usuario.findMany({ where: activeCustomer, skip, take, orderBy: [{ apellido: 'asc' }, { nombre: 'asc' }, { id: 'asc' }],
-      select: { id: true, nombre: true, apellido: true, telefono: true } }),
-    prisma.usuario.count({ where: activeCustomer })
-  ]);
-}
-export const orderProducts = (db, ids) => db.producto.findMany({ where: { id: { in: ids }, estado: 'A' }, include: recipeInclude });
 export const createOrder = (db, data) => db.pedido.create({ data, include: orderInclude });
 export const addHistory = (db, data) => db.historialEstadoPedido.create({ data });
 export const updateDelivery = (db, pedidoId, fechaReal) => db.entrega.update({

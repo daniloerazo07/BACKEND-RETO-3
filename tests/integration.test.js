@@ -426,34 +426,27 @@ test('un lote antiguo conserva su fecha histórica y sale por caducidad una sola
   assert.equal(await prisma.movimientoInventario.count({ where: { loteId: legacy, tipo: 'CADUCIDAD' } }), 1);
 });
 
-test('el personal registra pedidos para un cliente sin tocar su carrito', async () => {
-  const clienteId = (await call('/auth/me', { cookie: customer })).usuario.id;
-  const addresses = await call(`/pedidos/clientes/${clienteId}/direcciones`, { cookie: admin });
-  assert.ok(addresses.data.some(row => row.id === delivery.direccionId));
-  const customers = await call('/pedidos/clientes', { cookie: admin });
-  assert.ok(customers.data.some(row => row.id === clienteId));
-  await call('/pedidos/clientes', { cookie: customer, expected: 403 });
+test('el personal consulta los pedidos por código, cliente, estado y fecha sin registrarlos manualmente', async () => {
+  await post('/pedidos/registro', admin, {}, 404);
+  await post('/pedidos', admin, { metodoPago: 'TARJETA', entrega: delivery }, 403);
+  await call('/pedidos?estado=ENTREGADO', { cookie: customer, expected: 403 });
 
-  await post('/carrito/items', customer, { productoId: 'PRD001', cantidad: 1 });
-  const data = { clienteId, items: [{ productoId: 'PRD001', cantidad: 1, mensaje: 'Por tu graduación' }],
-    entrega: { tipo: 'RETIRO', fechaProgramada: day } };
-  await post('/pedidos/registro', customer, data, 403);
-  const request = { method: 'POST', cookie: admin, data, key: randomUUID() };
-  const { data: order } = await call('/pedidos/registro', { ...request, expected: 201 });
-  assert.equal((await call('/pedidos/registro', request)).data.id, order.id);
-  assert.equal(order.estado, 'CONFIRMADO');
-  assert.equal(order.entrega.tipo, 'RETIRO');
-  assert.equal(order.costoEnvio, 0);
-  assert.equal(order.pagos[0].monto, order.total);
-  assert.equal(order.items[0].mensaje, 'Por tu graduación');
-  assert.equal((await call('/carrito', { cookie: customer })).data.cantidad, 1);
-  assert.equal((await call(`/pedidos/${order.id}`, { cookie: customer })).data.id, order.id);
-  assert.equal(await prisma.pago.count({ where: { pedidoId: order.id } }), 1);
-  assert.ok(await prisma.reservaInventario.count({ where: { pedidoId: order.id, estado: 'ACTIVA' } }));
+  const filter = new URLSearchParams({ cliente: 'PERSONA de prueba', estado: 'ENTREGADO', desde: day, hasta: day, limit: '1' });
+  const first = await call('/pedidos?' + filter, { cookie: admin });
+  filter.set('page', '2');
+  const second = await call('/pedidos?' + filter, { cookie: admin });
+  assert.equal(first.total, 3);
+  assert.equal(second.total, 3);
+  assert.equal(first.data.length, 1);
+  assert.notEqual(first.data[0].id, second.data[0].id);
+  assert.equal(second.data[0].estado, 'ENTREGADO');
 
-  const sent = await post('/pedidos/registro', admin, { ...data, entrega: delivery });
-  assert.equal(sent.data.entrega.tipo, 'DOMICILIO');
-  assert.equal(sent.data.entrega.ciudad, addresses.data.find(row => row.id === delivery.direccionId).ciudad);
+  filter.set('page', '1');
+  filter.set('pedidoId', second.data[0].id.toLowerCase());
+  const matching = await call('/pedidos?' + filter, { cookie: admin });
+  assert.deepEqual(matching.data.map(row => row.id), [second.data[0].id]);
+  filter.set('desde', daysFromToday(1));
+  await call('/pedidos?' + filter, { cookie: admin, expected: 400 });
 });
 
 test('el stock desactiva el arreglo y el personal decide si republicarlo tras una compra', async () => {
@@ -470,9 +463,8 @@ test('el stock desactiva el arreglo y el personal decide si republicarlo tras un
   const state = () => call('/admin/productos?q=' + encodeURIComponent(nombre), { cookie: admin }).then(result => result.data[0]);
   const offers = () => call('/productos/reabastecidos', { cookie: admin }).then(result => result.data);
   const activate = expected => call(path, { method: 'PUT', cookie: admin, data: { nombre, estado: 'A' }, expected });
-  const clienteId = (await call('/auth/me', { cookie: customer })).usuario.id;
-  await post('/pedidos/registro', admin, { clienteId, items: [{ productoId: arrangement.id, cantidad: 1 }],
-    entrega: { tipo: 'RETIRO', fechaProgramada: day } });
+  await post('/carrito/items', customer, { productoId: arrangement.id, cantidad: 1 });
+  await post('/pedidos', customer, { metodoPago: 'TARJETA', entrega: delivery });
   const stored = await prisma.producto.findUnique({ where: { id: arrangement.id } });
   assert.equal(stored.estado, 'I');
   assert.equal(stored.inactivoPorStock, true);
