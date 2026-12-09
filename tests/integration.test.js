@@ -170,15 +170,19 @@ test('recepción por especie, corrección trazable y receta con existencias vige
   await post('/proveedores', admin, { id: supplier, razonSocial: 'Proveedor de prueba ' + supplier });
   await call('/proveedores/' + supplier + '/componentes', { method: 'PUT', cookie: admin, data: { componentes: [flower, 'CINTA'] } });
   const first = await receive(flower, early, 3, daysFromToday(-2));
-  receipt = await receive(flower, later, 8, day);
+  receipt = (await post('/compras', admin, { proveedorId: supplier, fecha: day, detalles: [
+    { componenteId: flower, precioUnitario: 2, lotes: [{ id: later, cantidad: 8 }] },
+    { componenteId: 'CINTA', precioUnitario: 2, lotes: [{ id: 'NP-' + suffix(), cantidad: 5.5 }] }
+  ] })).data;
+  const flowerReceipt = purchase => purchase.detalleCompraList.find(line => line.componenteId === flower);
   assert.equal(first.detalleCompraList[0].loteList[0].fechaCaducidad.slice(0, 10), daysFromToday(5));
-  assert.equal(receipt.detalleCompraList[0].loteList[0].fechaCaducidad.slice(0, 10), daysFromToday(7));
-  const ribbon = await receive('CINTA', 'NP-' + suffix(), 5.5, day);
-  assert.equal(ribbon.detalleCompraList[0].loteList[0].fechaCaducidad, null);
+  assert.equal(receipt.detalleCompraList.length, 2);
+  assert.equal(flowerReceipt(receipt).loteList[0].fechaCaducidad.slice(0, 10), daysFromToday(7));
+  assert.equal(receipt.detalleCompraList.find(line => line.componenteId === 'CINTA').loteList[0].fechaCaducidad, null);
   const corrections = { lotes: [{ id: later, cantidad: 9 }], estado: 'REGISTRADA', observacion: 'Conteo de recepción' };
   for (let i = 0; i < 2; i++) await patch('/compras/' + receipt.id, admin, corrections);
   const after = (await call('/compras/' + receipt.id, { cookie: admin })).data;
-  assert.equal(Number(after.detalleCompraList[0].cantidad), 9);
+  assert.equal(Number(flowerReceipt(after).cantidad), 9);
   assert.equal(await prisma.movimientoInventario.count({ where: { loteId: later, tipo: 'AJUSTE_POSITIVO' } }), 1);
   await call('/productos/' + product + '/receta', { method: 'PUT', cookie: admin,
     data: { receta: [{ componenteId: flower, cantidad: 2 }, { componenteId: 'CINTA', cantidad: 0.5 }] } });
@@ -199,16 +203,46 @@ test('catálogo de 24 provincias, alta de ciudad y dirección por pedido', async
   delivery = await makeDelivery('Pichincha', city);
 });
 
+test('el administrador puede persistir tarifas provinciales e IVA con permisos separados', async () => {
+  const initialRates = (await call('/destinos/tarifas')).data;
+  assert.deepEqual(initialRates.gratis, { provincia: 'Pichincha', ciudad: 'Quito' });
+  assert.equal(Object.keys(initialRates.tarifas).length, 24);
+  assert.notEqual(initialRates.tarifas.Guayas, initialRates.tarifas['Galápagos']);
+  const update = { method: 'PUT', cookie: admin, data: { provincia: 'pichincha', tarifa: 4.75 } };
+  await call('/admin/tarifas-envio', { ...update, cookie: customer, expected: 403 });
+  await call('/admin/tarifas-envio', { ...update, data: { ...update.data, tarifa: -1 }, expected: 400 });
+  await call('/admin/tarifas-envio', { ...update, data: { ...update.data, provincia: 'Inexistente' }, expected: 404 });
+  for (const [provincia, tarifa] of [['pichincha', 4.75], ['Guayas', 9.25]]) {
+    await call('/admin/tarifas-envio', { ...update, data: { provincia, tarifa } });
+  }
+  const updated = (await call('/destinos/tarifas')).data;
+  assert.equal(updated.tarifas.Pichincha, 4.75);
+  assert.equal(updated.tarifas.Guayas, 9.25);
+  const settings = await call('/admin/configuracion-comercial', { method: 'PUT', cookie: admin, data: { ivaPorcentaje: 15 } });
+  assert.deepEqual(settings.data, { ivaPorcentaje: 15 });
+});
+
 test('tres pagos simulados, compra idempotente, FEFO, factura y entrega al comprador', async () => {
+  const fares = (await call('/destinos/tarifas')).data.tarifas;
   const destinations = [delivery, await makeDelivery('Guayas', 'Guayaquil'), await makeDelivery('Azuay', 'Cuenca')];
   for (const [index, entrega] of destinations.entries()) {
-    await post('/carrito/items', customer, { productoId: product, cantidad: 1 });
+    const cart = (await post('/carrito/items', customer, { productoId: product, cantidad: 1 })).data;
+    assert.equal(cart.ivaPorcentaje, 15);
+    assert.equal(cart.envio, null);
+    assert.equal(cart.iva, Math.round(cart.subtotal * 15) / 100);
+    const province = ['Pichincha', 'Guayas', 'Azuay'][index];
+    const shipping = fares[province];
+    const taxableCents = Math.round((cart.subtotal + shipping) * 100);
+    const taxCents = Math.round(taxableCents * .15);
+    const tax = taxCents / 100;
+    const total = (taxableCents + taxCents) / 100;
     assert.equal((await call('/carrito', { cookie: other })).data.cantidad, 0);
     const key = randomUUID();
-    const input = { metodoPago: 'TARJETA', entrega, dedicatorias: [{ productoId: product, mensaje: 'Felicitaciones' }] };
+    const input = { metodoPago: 'TARJETA', totalCotizado: total, entrega, dedicatorias: [{ productoId: product, mensaje: 'Felicitaciones' }] };
     if (index === 0) {
       await post('/pedidos', customer, { ...input, metodoPago: 'EFECTIVO' }, 400);
       await post('/pedidos', customer, { ...input, entrega: { ...entrega, tipo: 'RETIRO' } }, 400);
+      await post('/pedidos', customer, { ...input, totalCotizado: total - 1 }, 409);
     }
     const headers = { origin: 'https://frontend.example', 'X-Violetta-Request': '1', cookie: customer,
       'content-type': 'application/json', 'idempotency-key': key };
@@ -220,13 +254,20 @@ test('tres pagos simulados, compra idempotente, FEFO, factura y entrega al compr
     orderIds.push(order.id);
     assert.equal(results[1].data.id, order.id);
     assert.equal(order.items[0].mensaje, 'Felicitaciones');
-    assert.equal(order.total, (await call('/productos/' + product)).data.precio + Number(process.env.DELIVERY_FEE ?? 3.50));
+    assert.equal(order.costoEnvio, shipping);
+    assert.equal(order.iva, tax);
+    assert.equal(order.total, total);
+    assert.equal(order.pagos[0].monto, total);
     assert.equal(order.pagos[0].estado, 'CONFIRMADO');
     assert.equal(order.pagos[0].observacion, 'Pago simulado confirmado');
     const path = '/pedidos/' + order.id;
     await call(path, { cookie: other, expected: 404 });
     await patch(path + '/recibir', customer, {}, 409);
     await patch(path + '/estado', customer, { estado: 'EN_PREPARACION' }, 403);
+    if (index === 0) {
+      await call('/admin/configuracion-comercial', { method: 'PUT', cookie: admin, data: { ivaPorcentaje: 21 } });
+      await call('/admin/tarifas-envio', { method: 'PUT', cookie: admin, data: { provincia: 'Pichincha', tarifa: 6 } });
+    }
     for (const estado of ['EN_PREPARACION', 'EN_PREPARACION', 'LISTO_ENVIO', 'ENVIADO']) {
       await patch(path + '/estado', admin, { estado });
     }
@@ -244,6 +285,12 @@ test('tres pagos simulados, compra idempotente, FEFO, factura y entrega al compr
     assert.ok(final.entrega.fechaReal);
     const bill = (await call(path + '/factura', { cookie: customer })).data;
     assert.equal(Number(bill.total), order.total);
+    assert.equal(Number(bill.iva), tax);
+    assert.equal(Number(bill.detalleFacturaList[0].porcentajeIva), 15);
+    assert.equal(bill.detalleFacturaList[0].precioIncluyeIva, false);
+    if (index === 0) {
+      await call('/admin/configuracion-comercial', { method: 'PUT', cookie: admin, data: { ivaPorcentaje: 15 } });
+    }
     assert.equal(bill.detalleFacturaList.length, 1);
     assert.equal(await prisma.movimientoInventario.count({ where: { pedidoId: order.id,
       motivo: 'Salida por venta e-commerce - Pedido #' + order.id } }), work.salidas.length);
@@ -289,7 +336,10 @@ test('caducidad automática inclusive, observaciones, factura anulable e histori
 
 test('déficit posterior al pago bloquea producción y permite cancelar la simulación', async () => {
   await post('/carrito/items', customer, { productoId: product, cantidad: 1 });
-  const { data: order } = await post('/pedidos', customer, { metodoPago: 'TARJETA', entrega: delivery });
+  const quito = await makeDelivery('Pichincha', 'Quito');
+  const { data: order } = await post('/pedidos', customer, { metodoPago: 'TARJETA', entrega: quito });
+  assert.equal(order.costoEnvio, 0);
+  assert.equal(order.ivaPorcentaje, 15);
   const stock = (await call('/inventario/lotes?componenteId=' + flower, { cookie: admin })).data;
   for (const lot of stock.filter(row => row.utilizable && Number(row.saldo) > 0)) {
     await post('/inventario/ajustes', admin, { loteId: lot.id, tipo: 'DETERIORO', cantidad: Number(lot.saldo), motivo: 'Deterioro de prueba' });

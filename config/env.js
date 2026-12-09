@@ -61,7 +61,6 @@ if (!Number.isInteger(jwtExpiresSeconds) || jwtExpiresSeconds < 60 || jwtExpires
 export const env = {
   port, production, ownOrigins, externalOrigins,
   jwtSecret, jwtExpiresSeconds,
-  deliveryFee: decimalSetting('DELIVERY_FEE', '3.50', 99999),
   iva: decimalSetting('IVA_PORCENTAJE', '0', 100),
   databaseUrl
 };

@@ -2,7 +2,7 @@ import * as admin from '../services/admin.js';
 import { roleList } from '../models/admin.js';
 import * as tables from '../factories/tables.js';
 import { paginate } from '../utils/http.js';
-import { addProvince } from '../services/destinations.js';
+import { addProvince, updateShippingRate } from '../services/destinations.js';
 import { addOccasion } from '../services/options.js';
 import { getBusinessSettings, updateBusinessSettings } from '../services/business-config.js';
 
@@ -16,6 +16,7 @@ export const meta = (req, res) => res.json({ data: tables.metadata(req.params.ta
 export const table = async (req, res) => res.json(await tables.list(req.params.tabla, req.query, paginate(req.query)));
 export const row = async (req, res) => res.json({ data: await tables.row(req.params.tabla, req.params.id) });
 export const createProvince = async (req, res) => res.status(201).json({ data: await addProvince(req.input.provincia) });
+export const saveShippingRate = async (req, res) => res.json({ data: await updateShippingRate(req.input) });
 export const createOccasion = async (req, res) => res.status(201).json({ data: await addOccasion(req.input) });
 export const businessSettings = async (_req, res) => res.json({ data: await getBusinessSettings() });
 export const updateBusinessSettingsController = async (req, res) =>

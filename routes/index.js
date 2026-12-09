@@ -6,12 +6,13 @@ import { orderRoutes, deliveryRoutes, invoiceRoutes } from './orders.js';
 import { componentRoutes, vendorRoutes, purchaseRoutes, inventoryRoutes } from './operations.js';
 import { adminRoutes } from './admin.js';
 import { options } from '../services/options.js';
-import { locations } from '../controllers/customer.js';
+import { deliveryPricing, locations } from '../controllers/customer.js';
 import { health } from '../controllers/health.js';
 
 export const apiRoutes = Router();
 apiRoutes.get('/salud', health);
 apiRoutes.get('/destinos', locations);
+apiRoutes.get('/destinos/tarifas', deliveryPricing);
 apiRoutes.get('/opciones', async (_req, res) => res.json({ data: await options() }));
 apiRoutes.use('/auth', authRoutes);
 apiRoutes.use('/productos', productRoutes);

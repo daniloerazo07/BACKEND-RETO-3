@@ -16,9 +16,11 @@ adminRoutes.get('/productos', adminList);
 adminRoutes.use(allow('ADM'));
 adminRoutes.get('/configuracion-comercial', admin.businessSettings);
 adminRoutes.put('/configuracion-comercial', ...validated(
-  decimal('ivaPorcentaje', 0, 100),
-  decimal('deliveryFee', 0, 99999)
+  decimal('ivaPorcentaje', 0, 100)
 ), admin.updateBusinessSettingsController);
+adminRoutes.put('/tarifas-envio', ...validated(
+  text('provincia', 1, 60), decimal('tarifa', 0, 99999)
+), admin.saveShippingRate);
 const roleFields = () => body('roles').isArray({ min: 1, max: 3 }).bail().custom(values =>
   new Set(values).size === values.length && values.every(value => ['CLI', 'ADM', 'EMP'].includes(value))
 ).withMessage('Selecciona entre uno y tres roles diferentes.');

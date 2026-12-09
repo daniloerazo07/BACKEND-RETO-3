@@ -25,8 +25,6 @@ services:
         generateValue: true
       - key: JWT_EXPIRES_SECONDS
         value: "28800"
-      - key: DELIVERY_FEE
-        value: "3.50"
       - key: IVA_PORCENTAJE
         value: "0"
       - key: SEED_ADMIN_EMAIL

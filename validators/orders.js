@@ -1,6 +1,6 @@
 import { body } from 'express-validator';
 import {
-  choice, codeField, dateField, emailField, integer, phoneField, telephonePattern, text
+  choice, codeField, dateField, decimal, emailField, integer, phoneField, telephonePattern, text
 } from './common.js';
 import { fail } from '../utils/http.js';
 
@@ -12,6 +12,7 @@ const deliveryFields = new Set([
 
 export const checkoutFields = () => [
   choice('metodoPago', methods), text('observacion', 0, 500, true),
+  decimal('totalCotizado', 0, 99999999.99).optional(),
   body('entrega').isObject({ strict: true }).bail().custom(value => Object.keys(value).every(key => deliveryFields.has(key)))
     .withMessage('Revisa los campos de entrega.'),
   choice('entrega.tipo', ['DOMICILIO']), dateField('entrega.fechaProgramada'),

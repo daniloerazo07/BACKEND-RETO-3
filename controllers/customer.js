@@ -1,4 +1,4 @@
-import { destinations, addCity } from '../services/destinations.js';
+import { destinations, addCity, shippingRates } from '../services/destinations.js';
 import * as customer from '../services/customer.js';
 import * as addresses from '../models/addresses.js';
 import { codePattern } from '../validators/common.js';
@@ -38,4 +38,5 @@ export function addressId(req, _res, next) {
 }
 
 export const locations = async (_req, res) => res.json({ data: await destinations() });
+export const deliveryPricing = async (_req, res) => res.json({ data: await shippingRates() });
 export const createCity = async (req, res) => res.status(201).json({ data: await addCity(req.input.provincia, req.input.ciudad) });

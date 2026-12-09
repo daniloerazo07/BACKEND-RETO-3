@@ -5,8 +5,10 @@ import { active as activeAddress } from '../models/addresses.js';
 import { inventorySnapshot, updateReservations } from '../models/inventory.js';
 import { transaction } from '../models/transaction.js';
 import { getBusinessSettings } from './business-config.js';
+import { shippingCost } from './destinations.js';
+import { taxOn, totals } from './pricing.js';
 import { requirements, reserveForOrder, consume } from './inventory.js';
-import { amount, calendarDate, checkedMoney, code, money, sum, today } from '../utils/domain.js';
+import { amount, calendarDate, code, money, sum, today } from '../utils/domain.js';
 import { fail, pageResponse } from '../utils/http.js';
 
 export const statuses = [
@@ -15,13 +17,16 @@ export const statuses = [
 export const isOperator = user => user.roles.includes('ADM') || user.roles.includes('EMP');
 const stateOf = order => order.historialEstadoPedidoList[0]?.estado;
 const subtotalOf = order => sum(order.detallePedidoList.map(line => line.precioUnitario.times(line.cantidad)));
-const totalOf = order => subtotalOf(order).plus(order.costoEnvio);
+const pricingOf = order => totals(subtotalOf(order), order.porcentajeIva ?? 0, order.costoEnvio);
+const totalOf = order => pricingOf(order).total;
 
 function serialize(order, operator = false) {
+  const pricing = pricingOf(order);
   return {
     id: order.id, fecha: order.fecha, estado: stateOf(order),
     subtotal: amount(subtotalOf(order)), costoEnvio: amount(order.costoEnvio),
-    total: amount(totalOf(order)), observacion: order.observacion,
+    iva: amount(pricing.tax), ivaPorcentaje: order.porcentajeIva === null ? null : amount(order.porcentajeIva),
+    total: amount(pricing.total), observacion: order.observacion,
     items: order.detallePedidoList.map(row => ({
       productoId: row.productoId, nombre: row.producto.nombre, cantidad: row.cantidad,
       precioUnitario: amount(row.precioUnitario), totalLinea: amount(row.precioUnitario.times(row.cantidad)),
@@ -106,12 +111,16 @@ export function checkout(user, input, key) {
       fail(400, 'Las dedicatorias deben corresponder a los arreglos de tu carrito.');
     }
     const entrega = await deliveryData(db, usuarioId, input.entrega);
-    const costoEnvio = money((await getBusinessSettings(db)).deliveryFee);
+    const costoEnvio = money(await shippingCost(db, entrega));
+    const porcentajeIva = money((await getBusinessSettings(db)).ivaPorcentaje);
+    const { total } = totals(sum(lines.map(row => row.producto.precio.times(row.cantidad))), porcentajeIva, costoEnvio);
+    if (input.totalCotizado !== undefined && !total.eq(input.totalCotizado)) {
+      fail(409, 'El total cambió. Revisa el resumen actualizado antes de pagar.');
+    }
     const needs = await requirements(db, lines);
-    const total = checkedMoney(sum(lines.map(row => row.producto.precio.times(row.cantidad))).plus(costoEnvio));
     if (input.metodoPago !== 'TARJETA') fail(400, 'Usa el pago simulado de Violetta.');
     const order = await orders.createOrder(db, {
-      id, usuarioId, costoEnvio, observacion: input.observacion,
+      id, usuarioId, costoEnvio, porcentajeIva, observacion: input.observacion,
       detallePedidoList: { create: lines.map(row => ({
         productoId: row.productoId, cantidad: row.cantidad, precioUnitario: row.producto.precio,
         mensaje: messages.get(row.productoId)
@@ -271,25 +280,47 @@ export function invoice(id, user, data) {
 }
 
 async function emitInvoice(db, order, data) {
-  const porcentajeIva = money((await getBusinessSettings(db)).ivaPorcentaje);
-  const factor = porcentajeIva.div(100).plus(1);
-  const base = gross => gross.div(factor).toDecimalPlaces(2);
-  const lines = order.detallePedidoList.map(row => {
-    const gross = row.precioUnitario.times(row.cantidad);
-    const subtotal = base(gross);
-    return {
-      productoId: row.productoId, cantidad: row.cantidad, descripcion: row.producto.nombre,
-      precioUnitario: row.precioUnitario, subtotal, porcentajeIva, valorIva: gross.minus(subtotal)
-    };
-  });
-  const subtotal = sum(lines.map(row => row.subtotal)).plus(base(order.costoEnvio));
-  const total = checkedMoney(totalOf(order));
+  const pricing = pricingOf(order);
+  const { lines, base, tax } = order.porcentajeIva === null
+    ? historicalInvoiceAmounts(order, money((await getBusinessSettings(db)).ivaPorcentaje), pricing.total)
+    : invoiceAmounts(order, pricing);
   return orders.createInvoice(db, {
-    id: code('FAC'), pedidoId: order.id, ...data, subtotal, iva: total.minus(subtotal), total,
+    id: code('FAC'), pedidoId: order.id, ...data, subtotal: base, iva: tax, total: pricing.total,
     detalleFacturaList: { create: lines }
   });
 }
 
+function invoiceLine(row) {
+  return { productoId: row.productoId, cantidad: row.cantidad, descripcion: row.producto.nombre,
+    precioUnitario: row.precioUnitario };
+}
+
+function invoiceAmounts(order, { base, tax }) {
+  const porcentajeIva = order.porcentajeIva;
+  let runningBase = money();
+  let runningTax = money();
+  const lines = order.detallePedidoList.map(row => {
+    const subtotal = row.precioUnitario.times(row.cantidad);
+    runningBase = runningBase.plus(subtotal);
+    const cumulativeTax = taxOn(runningBase, porcentajeIva);
+    const valorIva = cumulativeTax.minus(runningTax);
+    runningTax = cumulativeTax;
+    return { ...invoiceLine(row), subtotal, porcentajeIva, valorIva, precioIncluyeIva: false };
+  });
+  return { lines, base, tax };
+}
+
+function historicalInvoiceAmounts(order, porcentajeIva, total) {
+  const factor = porcentajeIva.div(100).plus(1);
+  const net = gross => gross.div(factor).toDecimalPlaces(2);
+  const lines = order.detallePedidoList.map(row => {
+    const gross = row.precioUnitario.times(row.cantidad);
+    const subtotal = net(gross);
+    return { ...invoiceLine(row), subtotal, porcentajeIva, valorIva: gross.minus(subtotal) };
+  });
+  const base = sum(lines.map(row => row.subtotal)).plus(net(order.costoEnvio));
+  return { lines, base, tax: total.minus(base) };
+}
 export async function readInvoice(where, user) {
   const record = await orders.getInvoice(where);
   if (!record || (!isOperator(user) && record.pedido.usuarioId !== user.id)) fail(404, 'La factura no existe.');

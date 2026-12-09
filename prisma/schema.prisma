@@ -229,6 +229,7 @@ model Pedido {
   usuarioId                 String                  @map("usu_cedula") @db.VarChar(10)
   fecha                     DateTime                @default(now()) @map("ped_fecha") @db.Timestamp(3)
   costoEnvio                Decimal                 @map("ped_costo_envio") @db.Decimal(10, 2)
+  porcentajeIva             Decimal?                @map("ped_porcentaje_iva") @db.Decimal(5, 2)
   observacion               String?                 @map("ped_observacion") @db.VarChar(500)
   movimientoInventarioList  MovimientoInventario[]
   usuario                   Usuario                 @relation(fields: [usuarioId], references: [id], onDelete: Restrict, onUpdate: Restrict)
@@ -354,6 +355,7 @@ model DetalleFactura {
   subtotal       Decimal  @map("dfa_subtotal") @db.Decimal(10, 2)
   porcentajeIva  Decimal  @map("dfa_porcentaje_iva") @db.Decimal(5, 2)
   valorIva       Decimal  @map("dfa_valor_iva") @db.Decimal(10, 2)
+  precioIncluyeIva Boolean @default(true) @map("dfa_precio_incluye_iva")
   factura        Factura  @relation(fields: [facturaId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   producto       Producto @relation(fields: [productoId], references: [id], onDelete: Restrict, onUpdate: Restrict)
 

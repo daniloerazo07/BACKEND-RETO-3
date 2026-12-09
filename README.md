@@ -33,8 +33,7 @@ Comprueba PostgreSQL en [localhost:5050/api/v1/salud](http://localhost:5050/api/
 | `CORS_ORIGINS` | Orígenes HTTPS autorizados, separados por comas. En producción incluye `https://daniloerazo07.github.io` y, mientras siga activo, `https://violetta-rda3-web.onrender.com`. |
 | `JWT_SECRET` | Clave secreta (>= 32 caracteres) para firmar tokens JWT `HS256`. |
 | `JWT_EXPIRES_SECONDS` | Tiempo de vida del JWT en segundos (por defecto `28800`, equivalente a 8 horas). |
-| `DELIVERY_FEE` | Tarifa inicial de domicilio en USD (3.50 por defecto); después se puede editar desde Administración → Configuración comercial. |
-| `IVA_PORCENTAJE` | Tasa inicial de IVA para comprobantes (0 por defecto); después se puede editar desde Administración → Configuración comercial. |
+| `IVA_PORCENTAJE` | Tasa inicial de IVA (0 por defecto). Se puede editar desde Administración → Configuración comercial. |
 | `SEED_ADMIN_EMAIL`, `SEED_ADMIN_ID`, `SEED_ADMIN_PASSWORD` | Cuenta administradora inicial para una base vacía. |
 | `SEED_SECONDARY_ADMIN` | Alta opcional administrada en el entorno privado. El valor JSON contiene `id`, `correo` y `claveHash` bcrypt de coste 12. El seed conserva el acceso de las cuentas existentes. |
 
@@ -49,12 +48,18 @@ Comprueba PostgreSQL en [localhost:5050/api/v1/salud](http://localhost:5050/api/
 
 ## Del lote a la entrega
 
-1. En **Compras y recepción**, el personal elige un proveedor, uno de sus componentes y la cantidad recibida. Puede indicar el código del lote o dejar que la API lo genere. El ingreso crea el detalle de compra, el lote y su entrada en Kardex en una transacción.
+1. En **Compras y recepción**, el personal elige un proveedor y agrega los componentes recibidos a la misma compra. Puede indicar el código de cada lote o dejar que la API lo genere. La recepción crea los detalles, lotes y entradas de Kardex en una transacción.
 2. En **Arreglos**, el administrador registra las ocasiones y la receta. La API toma el último precio de compra de cada componente y calcula el PVP con un margen del 50 %. La tienda calcula cuántos arreglos puede fabricar con los componentes disponibles y sus reservas.
-3. Un cliente autenticado agrega el arreglo, elige su domicilio, destinatario, fecha y franja y pulsa **Pagar**. La API calcula el total, registra el pago académico confirmado, reserva los componentes, guarda una copia de la dirección y vacía el carrito. El mismo `Idempotency-Key` recupera el pedido si se repite la solicitud. El formulario solicita únicamente datos de entrega.
+3. Un cliente autenticado agrega el arreglo, elige su domicilio, destinatario, fecha y franja y pulsa **Pagar**. La API suma la tarifa provincial y el IVA, registra el pago académico confirmado, reserva los componentes, guarda una copia de la dirección y vacía el carrito. El mismo `Idempotency-Key` recupera el pedido si se repite la solicitud.
 4. En **Pedidos y producción**, el personal marca **En preparación**. La misma transacción consume las reservas por lote, escribe `Salida por venta e-commerce - Pedido #<número>` y emite la factura del pedido pagado. **Ver orden de producción** muestra los componentes y los lotes efectivamente consumidos. Una falta de existencias identifica el componente y permite reintentar tras reponerlo.
 5. El personal marca **Listo para entrega** y **Enviado**. El cliente abre **Mi cuenta → Mis pedidos** y pulsa **Confirmar que recibí mi pedido**. El personal también puede registrar la entrega. Ambas acciones conservan una sola fecha efectiva y un solo evento final en el historial.
 6. Para demostrar entregas independientes, un mismo cliente puede hacer tres pedidos, cada uno con su dirección. Editar luego su libreta conserva las direcciones que figuraban en esos pedidos.
+
+### IVA y tarifas de envío
+
+El carrito devuelve el IVA configurado y el importe sobre los arreglos. Cuando el cliente elige su destino, el checkout calcula el IVA sobre arreglos más envío, con redondeo a centavos. Quito tiene envío gratis. Las demás ciudades usan la tarifa de su provincia. Los valores iniciales son académicos, van de USD 3,50 a USD 15 y se editan en **Administración → Zonas de entrega**.
+
+La API vuelve a calcular el precio al confirmar el pedido y solicita revisar el total si la cotización cambió. Los pedidos nuevos conservan la tarifa y la tasa aplicadas para emitir el comprobante. La migración deja la tasa de los pedidos históricos vacía para conservar su total y el cálculo anterior del comprobante.
 
 ### Inventario y permisos de edición
 
@@ -134,7 +139,8 @@ Prefijo recomendado `/api/v1`. También está disponible `/api`. En POST, PUT, P
 | Compras y proveedores | GET y POST `/compras`, GET y PATCH `/compras/:id`, GET y POST `/proveedores`, PUT `/proveedores/:id/componentes` | EMPLEADO o ADMINISTRADOR |
 | Mantenimiento | POST `/componentes`, PUT y DELETE `/componentes/:id`, DELETE `/proveedores/:id` | ADMINISTRADOR |
 | Panel operativo | GET `/admin/resumen` y `/admin/productos` | EMPLEADO o ADMINISTRADOR |
-| Configuración comercial | GET y PUT `/admin/configuracion-comercial` | ADMINISTRADOR |
+| Configuración de IVA | GET y PUT `/admin/configuracion-comercial` | ADMINISTRADOR |
+| Tarifas de envío | GET `/destinos/tarifas` y PUT `/admin/tarifas-envio` | Consulta pública y edición de ADMINISTRADOR |
 | Roles | GET `/admin/roles`, GET y POST `/admin/usuarios`, PATCH `/admin/usuarios/:id/estado`, PUT `/admin/usuarios/:id/roles` | ADMINISTRADOR |
 | Consulta del MER | GET `/admin/tablas`, `/admin/tablas/:tabla/meta`, `/admin/tablas/:tabla` y `/admin/tablas/:tabla/:id` | ADMINISTRADOR |
 
@@ -148,6 +154,6 @@ También puedes usar `pruebas.http` en Visual Studio Code.
 
 ## Render
 
-Conecta el repositorio `daniloerazo07/BACKEND-RETO-3` con la rama `main` y usa el Blueprint `render.yaml`. El servicio instala dependencias, genera Prisma y carga datos iniciales antes de iniciar la API. El arranque no ejecuta migraciones ni altera la estructura de la base existente; ejecuta `npm run db:deploy` solo durante una configuración local inicial expresamente requerida.
+Conecta el repositorio `daniloerazo07/BACKEND-RETO-3` con la rama `main` y usa el Blueprint `render.yaml`. El servicio instala dependencias, genera Prisma y carga datos iniciales. En Render, `npm start` ejecuta las migraciones pendientes antes de abrir el puerto HTTP. Inicializa las bases nuevas con `npm run db:deploy` antes de cargar datos. Las migraciones `202612080001_order_tax` y `202612080002_invoice_tax` guardan la tasa del pedido y distinguen los precios de los comprobantes históricos y nuevos.
 
 Configura `CORS_ORIGINS` en Render con los orígenes HTTPS exactos autorizados: el sitio de GitHub Pages `https://daniloerazo07.github.io` y, temporalmente, el frontend anterior de Render. Render asigna `PORT` y la URL externa del servicio. El health check consulta `/api/v1/salud`. Mantén los secretos en las variables privadas del servicio.

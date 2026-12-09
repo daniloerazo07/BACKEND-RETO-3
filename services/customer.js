@@ -5,10 +5,11 @@ import { inventorySnapshot } from '../models/inventory.js';
 import { findProduct } from '../models/products.js';
 import { transaction } from '../models/transaction.js';
 import { getBusinessSettings } from './business-config.js';
+import { totals } from './pricing.js';
 import { catalogMetadata } from './options.js';
 import { productDto } from './products.js';
 import { requirements } from './inventory.js';
-import { amount, money, sum } from '../utils/domain.js';
+import { amount, sum } from '../utils/domain.js';
 import { fail } from '../utils/http.js';
 
 export async function getCart(usuarioId, db) {
@@ -23,14 +24,15 @@ export async function getCart(usuarioId, db) {
     return { producto: product, cantidad: row.cantidad, totalLinea: amount(price) };
   });
   const subtotal = sum(rows.map(row => row.producto.precio.times(row.cantidad)));
-  const shipping = money(items.length ? settings.deliveryFee : 0);
+  const pricing = totals(subtotal, settings.ivaPorcentaje);
   const updatedAt = rows.reduce((last, item) => {
     const value = item.fechaActualizacion ?? item.fechaAgregado;
     return !last || value > last ? value : last;
   }, null);
   return {
     items, cantidad: items.reduce((count, item) => count + item.cantidad, 0), actualizado: updatedAt,
-    subtotal: amount(subtotal), envio: amount(shipping), total: amount(subtotal.plus(shipping))
+    subtotal: amount(subtotal), ivaPorcentaje: settings.ivaPorcentaje, iva: amount(pricing.tax),
+    envio: null, total: amount(pricing.total)
   };
 }
 
