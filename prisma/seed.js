@@ -89,11 +89,13 @@ async function initialize() {
     await createAdministrator(db, { id: adminId, correo: email, claveHash }, { updateExisting: true });
     if (secondary) await createAdministrator(db, secondary);
 
+    const components = new Map();
     for (const [id, nombre, tipo, unidad] of templates) {
       const perecible = unidad === 'TALLO' ? 'S' : 'N';
-      await db.componente.upsert({
+      const component = await db.componente.upsert({
         where: { id }, create: { id, nombre, tipo, unidad, perecible, stockMinimo: 10 }, update: {}
       });
+      components.set(id, component);
     }
     for (const { id: number, nombre, descripcion, precio, imagen } of catalog) {
       const id = 'PRD' + String(number).padStart(3, '0');
@@ -116,9 +118,8 @@ async function initialize() {
       id: purchase, proveedorId: provider, usuarioId: adminId, fecha: date,
       observacion: 'Inventario inicial para la demostración académica.'
     } });
-    for (const [componenteId, nombre, tipo, unidad] of templates) {
-      const flower = unidad === 'TALLO';
-      const quantity = flower ? 600 : 250;
+    for (const [componenteId, component] of components) {
+      const quantity = component.unidad === 'TALLO' ? 600 : 250;
       const split = componenteId === 'CORAL';
       await db.detalleCompra.create({
         data: { compraId: purchase, componenteId, cantidad: quantity, precioUnitario: 1 }
@@ -127,7 +128,7 @@ async function initialize() {
         await db.lote.create({
           data: {
             id: 'DEMO-' + componenteId + '-' + (index + 1), compraId: purchase,
-            componenteId, fechaIngreso: date, fechaCaducidad: expirationDate({ nombre, tipo, perecible: flower ? 'S' : 'N' }, date),
+            componenteId, fechaIngreso: date, fechaCaducidad: expirationDate(component, date),
             movimientoInventarioList: { create: {
               usuarioId: adminId, tipo: 'COMPRA', cantidad: split ? quantity / 2 : quantity
             } }

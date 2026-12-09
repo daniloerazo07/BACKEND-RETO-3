@@ -203,6 +203,39 @@ test('catálogo de 24 provincias, alta de ciudad y dirección por pedido', async
   delivery = await makeDelivery('Pichincha', city);
 });
 
+test('la vida útil editable recalcula lotes con distintas fechas de ingreso y se aplica en nuevas compras', async () => {
+  const id = 'F' + suffix();
+  const input = { id, nombre: 'Rosa con vida útil ' + id, tipo: 'FLOR', unidad: 'TALLO', perecible: 'S', stockMinimo: 1 };
+  await post('/componentes', admin, { ...input, diasVidaUtil: 1.5 }, 400);
+  await post('/componentes', admin, { ...input, diasVidaUtil: 4 });
+  await call('/proveedores/' + supplier + '/componentes', { method: 'PUT', cookie: admin,
+    data: { componentes: [flower, 'CINTA', id] } });
+  const firstId = 'L-' + suffix();
+  const secondId = 'L-' + suffix();
+  const first = await receive(id, firstId, 3, daysFromToday(-2));
+  await receive(id, secondId, 3, day);
+  assert.equal(first.detalleCompraList[0].loteList[0].fechaCaducidad.slice(0, 10), daysFromToday(2));
+
+  const path = '/componentes/' + id + '/vida-util';
+  await patch(path, customer, { diasVidaUtil: 9 }, 403);
+  await patch(path, admin, { diasVidaUtil: 0 }, 400);
+  await patch('/componentes/CINTA/vida-util', admin, { diasVidaUtil: 9 }, 400);
+  assert.equal((await patch(path, admin, { diasVidaUtil: 9 })).data.diasVidaUtil, 9);
+  const { data: lots } = await call('/inventario/lotes?componenteId=' + id, { cookie: admin });
+  assert.deepEqual(lots.map(lot => [lot.id, lot.fechaCaducidad.slice(0, 10)]), [
+    [firstId, daysFromToday(7)], [secondId, daysFromToday(9)]
+  ]);
+  const corrected = (await call('/compras/' + first.id, { cookie: admin })).data;
+  assert.equal(corrected.detalleCompraList[0].loteList[0].fechaCaducidad.slice(0, 10), daysFromToday(7));
+  const next = await receive(id, 'L-' + suffix(), 3, day);
+  assert.equal(next.detalleCompraList[0].loteList[0].fechaCaducidad.slice(0, 10), daysFromToday(9));
+
+  await patch(path, admin, { diasVidaUtil: 1 });
+  const { data: shortened } = await call('/inventario/lotes?componenteId=' + id, { cookie: admin });
+  assert.equal(shortened.find(lot => lot.id === firstId).utilizable, false);
+  assert.equal(shortened.find(lot => lot.id === secondId).utilizable, true);
+});
+
 test('el administrador puede persistir tarifas provinciales e IVA con permisos separados', async () => {
   const initialRates = (await call('/destinos/tarifas')).data;
   assert.deepEqual(initialRates.gratis, { provincia: 'Pichincha', ciudad: 'Quito' });

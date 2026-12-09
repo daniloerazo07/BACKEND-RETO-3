@@ -1,5 +1,5 @@
 import { body } from 'express-validator';
-import { choice, codeField, dateField, decimal, emailField, phoneField, text } from './common.js';
+import { choice, codeField, dateField, decimal, emailField, integer, phoneField, text } from './common.js';
 
 export const componentTypes = ['FLOR', 'FOLLAJE', 'INSUMO', 'ENVOLTURA', 'DECORACION'];
 export const units = ['TALLO', 'UNIDAD', 'METRO', 'PAQUETE'];
@@ -7,6 +7,7 @@ export const units = ['TALLO', 'UNIDAD', 'METRO', 'PAQUETE'];
 export const componentFields = () => [
   text('nombre', 1, 80), text('descripcion', 0, 250, true), choice('tipo', componentTypes),
   choice('unidad', units), choice('perecible', ['S', 'N']), decimal('stockMinimo'),
+  integer('diasVidaUtil').optional(),
   choice('estado', ['A', 'I']).optional()
 ];
 

@@ -3,7 +3,7 @@ import { body } from 'express-validator';
 import * as controller from '../controllers/operations.js';
 import { allow, authenticated } from '../middleware/session.js';
 import { validated } from '../middleware/security.js';
-import { choice, codeField, codePattern, decimal, text } from '../validators/common.js';
+import { choice, codeField, codePattern, decimal, integer, text } from '../validators/common.js';
 import { componentFields, purchaseFields, rucField, vendorFields } from '../validators/operations.js';
 import { fail } from '../utils/http.js';
 
@@ -22,6 +22,7 @@ componentRoutes.use(authenticated, operator);
 componentRoutes.get('/', controller.components);
 componentRoutes.post('/', admin, ...validated(codeField('id'), ...componentFields()), controller.createComponent);
 componentRoutes.put('/:id', admin, componentId, ...validated(...componentFields()), controller.updateComponent);
+componentRoutes.patch('/:id/vida-util', admin, componentId, ...validated(integer('diasVidaUtil')), controller.updateComponent);
 componentRoutes.delete('/:id', admin, componentId, controller.deactivateComponent);
 
 export const vendorRoutes = Router();

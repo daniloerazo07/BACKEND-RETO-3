@@ -6,7 +6,7 @@ services:
     region: ohio
     branch: main
     buildCommand: npm ci && npm run db:generate
-    startCommand: npm run db:seed && npm start
+    startCommand: npm run db:deploy && npm run db:seed && node server.js
     healthCheckPath: /api/v1/salud
     envVars:
       - key: NODE_VERSION

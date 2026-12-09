@@ -7,6 +7,7 @@ const shelfLife = [
 
 export function shelfDays(component) {
   if (component.perecible !== 'S') return null;
+  if (component.diasVidaUtil != null) return component.diasVidaUtil;
   const name = component.nombre.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
   // Plazo académico conservador para lisianthus, flor de temporada y nuevas especies.
   return shelfLife.find(([, species]) => species.test(name))?.[0] ?? (component.tipo === 'FOLLAJE' ? 8 : 5);

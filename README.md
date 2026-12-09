@@ -65,8 +65,8 @@ La API vuelve a calcular el precio al confirmar el pedido y solicita revisar el 
 
 | Regla | Aplicación |
 |---|---|
-| Flores y follaje | 5 días para tulipanes, hortensias, peonías y ranúnculos. 6 para girasoles y gerberas. 7 para rosas y lirios. 8 para claveles, crisantemos, alstroemerias y follajes. La regla académica asigna 5 días a otras flores, entre ellas lisianthus y flores de temporada. |
-| Vigencia | El lote se puede usar durante su fecha de vencimiento en Ecuador continental. A partir del día siguiente se da de baja el saldo positivo. Para lotes históricos se toma la fecha más temprana entre la registrada y el tope de la especie. La fecha originalmente registrada sigue disponible. |
+| Vida útil | Los componentes perecibles admiten un plazo en días desde el ingreso. Los componentes sin plazo configurado usan el valor de su especie. Editar el plazo recalcula la fecha de caducidad de cada lote del componente. |
+| Vigencia | El lote se puede usar durante su fecha de vencimiento en Ecuador continental. A partir del día siguiente, el procesamiento de caducidades da de baja el saldo positivo. Para los lotes históricos todavía sin recalcular se usa la fecha más temprana entre la registrada y la que indica la vida útil. |
 | Salidas | Para perecibles se consume primero lo que antes vence (FEFO). Para insumos sin vencimiento se sigue la fecha de ingreso. Los empates se resuelven por código. |
 | Caducidad | La recepción retroactiva y la consulta operativa de inventario procesan caducidades. El botón **Procesar caducidades** permite repetir la revisión. La salida `Salida por caducidad` deja el saldo en cero y conserva el lote. |
 | Lotes y Kardex | El formulario de notas edita `lot_observacion` en el lote y usa el campo libre `mov_referencia` en el Kardex. El pedido vinculado, el motivo, el tipo, la cantidad y la fecha del movimiento se conservan. |
@@ -137,7 +137,7 @@ Prefijo recomendado `/api/v1`. También está disponible `/api`. En POST, PUT, P
 | Inventario | GET `/componentes`, `/inventario/lotes`, `/inventario/movimientos`, `/inventario/reservas` y `/inventario/alertas` | EMPLEADO o ADMINISTRADOR |
 | Ajustes | POST `/inventario/ajustes` y `/inventario/caducidades`. PATCH `/inventario/lotes/:id/observacion` y `/inventario/movimientos/:id/observacion` | EMPLEADO o ADMINISTRADOR |
 | Compras y proveedores | GET y POST `/compras`, GET y PATCH `/compras/:id`, GET y POST `/proveedores`, PUT `/proveedores/:id/componentes` | EMPLEADO o ADMINISTRADOR |
-| Mantenimiento | POST `/componentes`, PUT y DELETE `/componentes/:id`, DELETE `/proveedores/:id` | ADMINISTRADOR |
+| Mantenimiento | POST `/componentes`, PUT y DELETE `/componentes/:id`, PATCH `/componentes/:id/vida-util`, DELETE `/proveedores/:id` | ADMINISTRADOR |
 | Panel operativo | GET `/admin/resumen` y `/admin/productos` | EMPLEADO o ADMINISTRADOR |
 | Configuración de IVA | GET y PUT `/admin/configuracion-comercial` | ADMINISTRADOR |
 | Tarifas de envío | GET `/destinos/tarifas` y PUT `/admin/tarifas-envio` | Consulta pública y edición de ADMINISTRADOR |
@@ -154,6 +154,6 @@ También puedes usar `pruebas.http` en Visual Studio Code.
 
 ## Render
 
-Conecta el repositorio `daniloerazo07/BACKEND-RETO-3` con la rama `main` y usa el Blueprint `render.yaml`. El servicio instala dependencias, genera Prisma y carga datos iniciales. En Render, `npm start` ejecuta las migraciones pendientes antes de abrir el puerto HTTP. Inicializa las bases nuevas con `npm run db:deploy` antes de cargar datos. Las migraciones `202612080001_order_tax` y `202612080002_invoice_tax` guardan la tasa del pedido y distinguen los precios de los comprobantes históricos y nuevos.
+Conecta el repositorio `daniloerazo07/BACKEND-RETO-3` con la rama `main` y usa el Blueprint `render.yaml`. El servicio instala dependencias y genera Prisma durante la compilación. Al iniciar, aplica las migraciones con `npm run db:deploy`, carga los datos iniciales y abre el puerto HTTP. Las migraciones `202612080001_order_tax` y `202612080002_invoice_tax` guardan la tasa del pedido y distinguen los precios de los comprobantes históricos y nuevos.
 
 Configura `CORS_ORIGINS` en Render con los orígenes HTTPS exactos autorizados: el sitio de GitHub Pages `https://daniloerazo07.github.io` y, temporalmente, el frontend anterior de Render. Render asigna `PORT` y la URL externa del servicio. El health check consulta `/api/v1/salud`. Mantén los secretos en las variables privadas del servicio.

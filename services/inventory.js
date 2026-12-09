@@ -86,10 +86,21 @@ export async function expireStock(db, usuarioId, componentIds) {
 
 export const processExpired = usuarioId => transaction(db => expireStock(db, usuarioId));
 
+export function createComponent(input) {
+  if (input.diasVidaUtil !== undefined && input.perecible !== 'S') {
+    fail(400, 'La vida útil solo se puede definir para un componente perecible.');
+  }
+  return inventory.newComponent(input);
+}
+
 export function editComponent(id, input) {
   return transaction(async db => {
     const current = await inventory.component(db, id);
     if (!current) fail(404, 'El componente no existe.');
+    const perecible = input.perecible ?? current.perecible;
+    if (input.diasVidaUtil !== undefined && perecible !== 'S') {
+      fail(400, 'La vida útil solo se puede definir para un componente perecible.');
+    }
     if ((input.unidad && input.unidad !== current.unidad || input.perecible && input.perecible !== current.perecible)
       && await inventory.lotCount(db, id)) {
       fail(409, 'El componente tiene lotes registrados.');
@@ -97,7 +108,13 @@ export function editComponent(id, input) {
     if (input.estado === 'I' && await inventory.activeRecipes(db, id)) {
       fail(409, 'El componente es parte de un arreglo activo.');
     }
-    return inventory.editComponent(db, id, input);
+    const component = await inventory.editComponent(db, id, {
+      ...input, diasVidaUtil: perecible === 'S' ? input.diasVidaUtil : null
+    });
+    if (input.diasVidaUtil !== undefined) {
+      await inventory.recalculateLotExpirations(db, id, input.diasVidaUtil);
+    }
+    return component;
   });
 }
 

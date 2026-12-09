@@ -11,7 +11,7 @@ export async function inventorySnapshot(db = prisma, ids) {
   const where = ids ? { componenteId: { in: ids } } : {};
   const [lots, movements, reserves] = await Promise.all([
     db.lote.findMany({ where, include: { detalleCompra: { select: { componente: { select: {
-      nombre: true, tipo: true, perecible: true
+      nombre: true, tipo: true, perecible: true, diasVidaUtil: true
     } } } } } }),
     db.movimientoInventario.groupBy({
       by: ['loteId', 'tipo'], where: { lote: where }, _sum: { cantidad: true }
@@ -59,6 +59,10 @@ export const findComponents = (db, ids) => db.componente.findMany({ where: { id:
 export const newComponent = data => prisma.componente.create({ data });
 export const component = (db, id) => db.componente.findUnique({ where: { id } });
 export const editComponent = (db, id, data) => db.componente.update({ where: { id }, data });
+export const recalculateLotExpirations = (db, componenteId, diasVidaUtil) => db.$executeRaw`
+  UPDATE lote SET lot_fecha_caducidad = lot_fecha_ingreso + ${diasVidaUtil}::int
+  WHERE cmp_codigo = ${componenteId}
+`;
 export const activeRecipes = (db, componenteId) => db.productoComponente.count({
   where: { componenteId, producto: { estado: 'A' } }
 });

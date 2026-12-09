@@ -8,7 +8,7 @@ import { paginate, pageResponse, fail } from '../utils/http.js';
 
 export const summary = async (_req, res) => res.json({ data: await repository.summary() });
 export const components = async (_req, res) => res.json({ data: await inventory.stock() });
-export const createComponent = async (req, res) => res.status(201).json({ data: await models.newComponent(req.input) });
+export const createComponent = async (req, res) => res.status(201).json({ data: await inventory.createComponent(req.input) });
 export const updateComponent = async (req, res) => res.json({ data: await inventory.editComponent(req.params.id, req.input) });
 export async function deactivateComponent(req, res) {
   await inventory.editComponent(req.params.id, { estado: 'I' });

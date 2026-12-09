@@ -77,6 +77,7 @@ model Componente {
   tipo                    String                @map("cmp_tipo") @db.VarChar(15)
   unidad                  String                @map("cmp_unidad") @db.VarChar(10)
   perecible               String                @map("cmp_perecible") @db.Char(1)
+  diasVidaUtil            Int?                  @map("cmp_dias_vida_util")
   stockMinimo             Decimal               @map("cmp_stock_minimo") @db.Decimal(10, 2)
   estado                  String                @default("A") @map("cmp_estado") @db.Char(1)
   proveedorComponenteList ProveedorComponente[]
