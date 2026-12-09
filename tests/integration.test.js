@@ -111,17 +111,24 @@ test('autenticación, roles y sesión revocable', async () => {
 });
 
 test('CRUD de arreglo y panel restringido', async () => {
-  product = 'T' + randomBytes(4).toString('hex').toUpperCase();
-  const data = { id: product, nombre: 'Arreglo de prueba ' + product, categorias: ['gratitud'], receta: [{ componenteId: 'FLORERO', cantidad: 1 }] };
+  const data = { nombre: 'Arreglo de prueba ' + suffix(), categorias: ['gratitud'], receta: [{ componenteId: 'FLORERO', cantidad: 1 }] };
   await call('/productos', { method: 'POST', cookie: admin, data: { ...data, precio: 0.01 }, expected: 400 });
+  await call('/productos', { method: 'POST', cookie: admin, data: { ...data, id: 'TEST001' }, expected: 400 });
   const created = await call('/productos', { method: 'POST', cookie: admin, data, expected: 201 });
+  const id = created.data.id;
+  assert.match(id, /^PRD\d{3,7}$/);
   const latest = await prisma.detalleCompra.findFirst({ where: { componenteId: 'FLORERO', compra: { estado: 'REGISTRADA' } },
     orderBy: [{ compra: { fecha: 'desc' } }, { compra: { fechaRegistro: 'desc' } }, { compraId: 'desc' }] });
   assert.equal(created.data.precio, Number(latest.precioUnitario.times('1.5')));
-  await call('/productos/' + product, { method: 'PUT', cookie: admin, data: { nombre: data.nombre } });
-  const published = (await call('/productos/' + product)).data;
+  assert.equal((await call('/productos?q=' + encodeURIComponent(data.nombre))).data.some(row => row.id === id), true);
+  const editedName = data.nombre + ' editado';
+  await call('/productos/' + id, { method: 'PUT', cookie: admin, data: { nombre: editedName } });
+  const published = (await call('/productos/' + id)).data;
+  assert.equal(published.nombre, editedName);
   assert.equal(published.precio, created.data.precio);
   assert.deepEqual(published.categorias, ['gratitud']);
+  await call('/productos/' + id, { method: 'DELETE', cookie: admin, expected: 204 });
+  await call('/productos/' + id, { expected: 404 });
   assert.equal((await call('/admin/tablas', { cookie: admin })).data.length, 22);
   const meta = await call('/admin/tablas/usuario/meta', { cookie: admin });
   assert.ok(meta.data.columnas.every(row => row.campo !== 'claveHash'));
@@ -154,6 +161,10 @@ async function makeDelivery(provincia, ciudad) {
 }
 
 test('recepción por especie, corrección trazable y receta con existencias vigentes', async () => {
+  const { data: arrangement } = await post('/productos', admin, {
+    nombre: 'Arreglo de pedidos ' + suffix(), receta: [{ componenteId: 'FLORERO', cantidad: 1 }]
+  });
+  product = arrangement.id;
   await post('/componentes', admin, { id: flower, nombre: 'Rosa de prueba ' + flower, tipo: 'FLOR',
     unidad: 'TALLO', perecible: 'S', stockMinimo: 1 });
   await post('/proveedores', admin, { id: supplier, razonSocial: 'Proveedor de prueba ' + supplier });

@@ -70,7 +70,7 @@ Comprueba PostgreSQL en [localhost:5050/api/v1/salud](http://localhost:5050/api/
 
 ## Correspondencia entre tablas y secciones
 
-El rol administrador tiene una sección dinámica por cada una de las 22 tablas de negocio. Cada sección ofrece consulta paginada, filtros y selectores de claves foráneas alimentados por la API. Las operaciones sobre pedidos, facturas, compras y reservas se ejecutan a través de sus servicios para mantener consistentes los registros relacionados.
+La API ofrece al rol administrador consultas de solo lectura, paginadas y con filtros, para las 22 tablas de negocio mediante `/admin/tablas`. El frontend las representa mediante secciones funcionales de Administración, como Usuarios, Arreglos, Inventario, Compras y Pedidos. Las operaciones sobre pedidos, facturas, compras y reservas se ejecutan a través de sus servicios para mantener consistentes los registros relacionados.
 
 | Tabla PostgreSQL | Sección de Administración | Operación principal |
 |---|---|---|
@@ -104,6 +104,8 @@ El esquema conserva sus 8 claves primarias compuestas y 30 relaciones foráneas.
 La API implementa autenticación mediante **JSON Web Tokens (JWT)** firmados con `HS256` (`jsonwebtoken`). Al iniciar sesión (`POST /api/v1/auth/login`) o registrarse (`POST /api/v1/auth/register`), el servidor emite el JWT en una cookie `HttpOnly`, `Secure` y `SameSite=None` en producción; el cuerpo devuelve solo `{ usuario, expiraEn }`. Angular envía esa cookie con credenciales y restaura la sesión consultando `/api/v1/auth/me`. El token no se expone a JavaScript ni se almacena en `localStorage` o `sessionStorage`. Al cerrar sesión (`POST /api/v1/auth/logout`), el identificador `jti` del token se registra en PostgreSQL como revocado.
 
 El registro público asigna `CLI` y concede acceso a recursos propios. El rol `EMP` atiende operaciones. El rol `ADM` administra usuarios, catálogo y las consultas autorizadas. La API aplica bcrypt, validación y sanitización de datos, límite de peticiones, Helmet, CORS con lista explícita y transacciones para operaciones relacionadas.
+
+Cada respuesta lleva un `X-Correlation-Id`. Los logs registran método, plantilla de ruta, estado HTTP y duración. Si hay un error inesperado, el servidor registra su tipo y devuelve un mensaje genérico con el identificador de solicitud.
 
 ## API REST
 
@@ -140,7 +142,7 @@ La API devuelve `201` al crear un recurso, `204` en bajas sin cuerpo, `400` para
 
 ## Verificar el backend
 
-Aplica migraciones y seed a una base de pruebas separada. Define `TEST_DATABASE_URL` y la misma clave inicial de la cuenta administradora de esa base. Ejecuta `npm test`. La suite comprueba PostgreSQL, CORS, autenticación y roles, carrito, pedidos, comprobantes y stock.
+Aplica migraciones y seed a una base de pruebas separada. Define `TEST_DATABASE_URL` y `SEED_ADMIN_PASSWORD` con la clave inicial de la cuenta administradora de esa base. Ejecuta `npm test` y `npm run lint`. La suite comprueba PostgreSQL, CORS, autenticación y roles, CRUD de arreglos, carrito, pedidos, comprobantes y stock. En el alta de arreglos comprueba el código `PRD` que genera la API, verifica la edición con una consulta y confirma que la baja devuelve `204` y retira el arreglo del catálogo.
 
 También puedes usar `pruebas.http` en Visual Studio Code.
 
