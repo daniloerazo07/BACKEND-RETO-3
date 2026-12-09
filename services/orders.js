@@ -33,16 +33,17 @@ function serialize(order, operator = false) {
       mensaje: row.mensaje
     })),
     entrega: order.entrega,
-    pagos: order.pagoList.map(row => ({
-      id: row.id, metodo: row.metodo, estado: row.estado, monto: amount(row.monto), fecha: row.fecha,
-      referencia: row.referencia, fechaConfirmacion: row.fechaConfirmacion, observacion: row.observacion
-    })),
+    pagos: order.pagoList.map(paymentDto),
     historial: order.historialEstadoPedidoList.map(row => ({
       estado: row.estado, fecha: row.fecha, ...(operator ? { observacion: row.observacion } : {})
     })),
     factura: order.factura,
     ...(operator ? { comprador: order.usuario } : {})
   };
+}
+
+export function paymentDto({ id, metodo, estado, monto, fecha, fechaConfirmacion, referencia, observacion }) {
+  return { id, metodo, estado, monto: amount(monto), fecha, fechaConfirmacion, referencia, observacion };
 }
 
 async function checkedOrder(id, user, db, ownerOnly = false) {

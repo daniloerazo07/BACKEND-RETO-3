@@ -41,3 +41,6 @@ invoiceRoutes.patch('/:id/anular', operator, ...validated(), controller.annul);
 
 export const deliveryRoutes = Router();
 deliveryRoutes.get('/', authenticated, operator, controller.deliveries);
+
+export const paymentRoutes = Router();
+paymentRoutes.get('/', authenticated, operator, controller.payments);

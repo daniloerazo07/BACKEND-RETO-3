@@ -337,6 +337,25 @@ test('tres pagos simulados, compra idempotente, FEFO, factura y entrega al compr
   assert.equal((await call('/pedidos/' + orderIds[0] + '/entrega', { cookie: customer })).data.ciudad, city);
 });
 
+test('el historial de pagos informa la confirmación y se limita al personal', async () => {
+  await call('/pagos', { expected: 401 });
+  await call('/pagos', { cookie: customer, expected: 403 });
+  const firstPage = await call('/pagos?limit=2', { cookie: admin });
+  const nextPage = await call('/pagos?limit=2&page=2', { cookie: admin });
+  assert.equal(firstPage.total, 3);
+  assert.equal(firstPage.totalPages, 2);
+  const payments = [...firstPage.data, ...nextPage.data];
+  assert.deepEqual(payments.map(row => row.pedidoId), [...orderIds].reverse());
+  const order = (await call('/pedidos/' + orderIds[2], { cookie: customer })).data;
+  const payment = payments[0];
+  assert.ok(payment.fechaConfirmacion);
+  assert.equal(payment.fechaConfirmacion, order.pagos[0].fechaConfirmacion);
+  assert.equal(payment.fecha, order.pagos[0].fecha);
+  assert.equal(payment.monto, order.total);
+  assert.equal(payment.metodo, 'TARJETA');
+  assert.equal(payment.cliente, 'Persona De prueba');
+});
+
 test('caducidad automática inclusive, observaciones, factura anulable e historial protegido', async () => {
   const expired = 'EX-' + suffix();
   await receive(flower, expired, 11, daysFromToday(-8));

@@ -26,6 +26,15 @@ export const delivery = async (req, res) => res.json({ data: (await orders.read(
 export const invoice = async (req, res) => res.status(201).json({ data: await orders.invoice(req.params.id, req.user, req.input) });
 export const orderInvoice = async (req, res) => res.json({ data: await orders.readInvoice({ pedidoId: req.params.id }, req.user) });
 
+export async function payments(req, res) {
+  const page = paginate(req.query);
+  const [rows, total] = await repository.listPayments(page);
+  const data = rows.map(({ pedidoId, pedido, ...payment }) => ({
+    ...orders.paymentDto(payment), pedidoId, cliente: [pedido.usuario.nombre, pedido.usuario.apellido].join(' ')
+  }));
+  res.json(pageResponse(data, total, page));
+}
+
 export async function invoices(req, res) {
   const page = paginate(req.query);
   const where = {};

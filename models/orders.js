@@ -60,6 +60,16 @@ export function listDeliveries(where, { skip, take }) {
   ]);
 }
 
+export function listPayments({ skip, take }) {
+  return Promise.all([
+    prisma.pago.findMany({ skip, take, orderBy: newest, select: {
+      id: true, pedidoId: true, metodo: true, estado: true, monto: true, fecha: true, fechaConfirmacion: true,
+      referencia: true, observacion: true, pedido: { select: { usuario: { select: { nombre: true, apellido: true } } } }
+    } }),
+    prisma.pago.count()
+  ]);
+}
+
 export function listInvoices(where, { skip, take }) {
   return Promise.all([
     prisma.factura.findMany({ where, skip, take, orderBy: newest, select: {
