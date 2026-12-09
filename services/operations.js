@@ -5,6 +5,7 @@ import * as inventory from '../models/inventory.js';
 import { transaction } from '../models/transaction.js';
 import { calendarDate, checkedMoney, code, money, sum, today } from '../utils/domain.js';
 import { fail } from '../utils/http.js';
+import { deactivateUnavailable } from './product-stock.js';
 
 export function vendorComponents(id, ids) {
   return transaction(async db => {
@@ -60,6 +61,7 @@ export function purchase(usuarioId, { proveedorId, numeroDocumento, fecha, obser
         loteList: { create: lots }
       });
     }
+    await deactivateUnavailable(db, ids);
     const purchase = await operation.createPurchase(db, {
       id: code('COM'), proveedorId, usuarioId, fecha: received, numeroDocumento: numeroDocumento || null, observacion,
       detalleCompraList: { create }
@@ -138,7 +140,11 @@ export function revisePurchase(id, usuarioId, input) {
       }
     }
     if (edits.size) fail(400, 'Selecciona únicamente lotes de esta recepción.');
-    if (movements.length) await inventory.addMovements(db, movements);
+    if (movements.length) {
+      await deactivateUnavailable(db, ids);
+      await inventory.addMovements(db, movements);
+      await deactivateUnavailable(db, ids);
+    }
     await db.compra.update({ where: { id }, data: { proveedorId: providerId, observacion: input.observacion, estado: input.estado } });
     return purchaseDto(await operation.purchase(id, db));
   });

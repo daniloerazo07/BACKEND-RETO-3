@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import * as orders from '../models/orders.js';
 import * as cart from '../models/cart.js';
-import { active as activeAddress } from '../models/addresses.js';
+import { active as activeAddress, all as addresses } from '../models/addresses.js';
 import { inventorySnapshot, updateReservations } from '../models/inventory.js';
 import { transaction } from '../models/transaction.js';
 import { getBusinessSettings } from './business-config.js';
@@ -10,6 +10,7 @@ import { taxOn, totals } from './pricing.js';
 import { requirements, reserveForOrder, consume } from './inventory.js';
 import { amount, calendarDate, code, money, sum, today } from '../utils/domain.js';
 import { fail, pageResponse } from '../utils/http.js';
+import { deactivateUnavailable } from './product-stock.js';
 
 export const statuses = [
   'PENDIENTE_PAGO', 'CONFIRMADO', 'EN_PREPARACION', 'LISTO_ENVIO', 'ENVIADO', 'ENTREGADO', 'CANCELADO'
@@ -80,7 +81,7 @@ async function deliveryData(db, usuarioId, input) {
     tipo: input.tipo, fechaProgramada, franja: input.franja,
     instruccion: input.instruccion
   };
-  if (input.tipo !== 'DOMICILIO') fail(400, 'Selecciona entrega a domicilio.');
+  if (input.tipo === 'RETIRO') return delivery;
   if (!input.direccionId || !input.nombreDestinatario || !input.telefonoDestinatario || !input.franja) {
     fail(400, 'Selecciona una dirección, destinatario, teléfono y franja para el envío.');
   }
@@ -93,16 +94,52 @@ async function deliveryData(db, usuarioId, input) {
   };
 }
 
-export function checkout(user, input, key) {
-  const usuarioId = user.id;
+async function confirmOrder(db, { id, usuarioId, actorId, input, lines, messages }) {
+  const entrega = await deliveryData(db, usuarioId, input.entrega);
+  const costoEnvio = money(entrega.tipo === 'RETIRO' ? 0 : await shippingCost(db, entrega));
+  const porcentajeIva = money((await getBusinessSettings(db)).ivaPorcentaje);
+  const { total } = totals(sum(lines.map(row => row.producto.precio.times(row.cantidad))), porcentajeIva, costoEnvio);
+  if (input.totalCotizado !== undefined && !total.eq(input.totalCotizado)) {
+    fail(409, 'El total cambió. Revisa el resumen actualizado antes de pagar.');
+  }
+  const needs = await requirements(db, lines);
+  const order = await orders.createOrder(db, {
+    id, usuarioId, costoEnvio, porcentajeIva, observacion: input.observacion,
+    detallePedidoList: { create: lines.map(row => ({
+      productoId: row.productoId, cantidad: row.cantidad, precioUnitario: row.producto.precio,
+      mensaje: messages.get(row.productoId)
+    })) },
+    entrega: { create: entrega },
+    pagoList: { create: { metodo: 'TARJETA', monto: total, usuarioId: actorId, estado: 'CONFIRMADO',
+      fechaConfirmacion: new Date(), observacion: 'Pago simulado confirmado' } },
+    historialEstadoPedidoList: { create: { usuarioId: actorId, estado: 'CONFIRMADO', observacion: 'Pago simulado confirmado' } }
+  });
+  await reserveForOrder(db, id, needs);
+  return order;
+}
+
+function persistOrder(usuarioId, key, operator, create) {
   const id = key
-    ? 'VIO' + createHash('sha256').update(usuarioId + ':' + key).digest('hex').slice(0, 12).toUpperCase()
+    ? 'VIO' + createHash('sha256').update((operator ? 'manual:' : '') + usuarioId + ':' + key).digest('hex').slice(0, 12).toUpperCase()
     : code('VIO');
   return transaction(async db => {
     if (key) {
       const previous = await orders.findOrder(id, db);
-      if (previous?.usuarioId === usuarioId) return { data: serialize(previous), repeated: true };
+      if (previous?.usuarioId === usuarioId) return { data: serialize(previous, operator), repeated: true };
     }
+    return { data: serialize(await create(db, id), operator), repeated: false };
+  }).catch(async error => {
+    if (key && error.code === 'P2002') {
+      const previous = await orders.findOrder(id);
+      if (previous?.usuarioId === usuarioId) return { data: serialize(previous, operator), repeated: true };
+    }
+    throw error;
+  });
+}
+
+export function checkout(user, input, key) {
+  const usuarioId = user.id;
+  return persistOrder(usuarioId, key, false, async (db, id) => {
     const lines = await cart.lines(usuarioId, db);
     if (!lines.length) fail(409, 'Agrega un arreglo al carrito para confirmar el pedido.');
     if (lines.some(row => row.producto.estado !== 'A')) fail(409, 'Retira del carrito los arreglos desactivados.');
@@ -111,36 +148,31 @@ export function checkout(user, input, key) {
       || [...messages.keys()].some(itemId => !lines.some(row => row.productoId === itemId))) {
       fail(400, 'Las dedicatorias deben corresponder a los arreglos de tu carrito.');
     }
-    const entrega = await deliveryData(db, usuarioId, input.entrega);
-    const costoEnvio = money(await shippingCost(db, entrega));
-    const porcentajeIva = money((await getBusinessSettings(db)).ivaPorcentaje);
-    const { total } = totals(sum(lines.map(row => row.producto.precio.times(row.cantidad))), porcentajeIva, costoEnvio);
-    if (input.totalCotizado !== undefined && !total.eq(input.totalCotizado)) {
-      fail(409, 'El total cambió. Revisa el resumen actualizado antes de pagar.');
-    }
-    const needs = await requirements(db, lines);
     if (input.metodoPago !== 'TARJETA') fail(400, 'Usa el pago simulado de Violetta.');
-    const order = await orders.createOrder(db, {
-      id, usuarioId, costoEnvio, porcentajeIva, observacion: input.observacion,
-      detallePedidoList: { create: lines.map(row => ({
-        productoId: row.productoId, cantidad: row.cantidad, precioUnitario: row.producto.precio,
-        mensaje: messages.get(row.productoId)
-      })) },
-      entrega: { create: entrega },
-      pagoList: { create: { metodo: 'TARJETA', monto: total, usuarioId, estado: 'CONFIRMADO',
-        fechaConfirmacion: new Date(), observacion: 'Pago simulado confirmado' } },
-      historialEstadoPedidoList: { create: { usuarioId, estado: 'CONFIRMADO', observacion: 'Pago simulado confirmado' } }
-    });
-    await reserveForOrder(db, id, needs);
+    const order = await confirmOrder(db, { id, usuarioId, actorId: usuarioId, input, lines, messages });
     await cart.remove(db, usuarioId);
-    return { data: serialize(order), repeated: false };
-  }).catch(async error => {
-    if (key && error.code === 'P2002') {
-      const previous = await orders.findOrder(id);
-      if (previous?.usuarioId === usuarioId) return { data: serialize(previous), repeated: true };
-    }
-    throw error;
+    return order;
   });
+}
+
+export function registerOrder(user, input, key) {
+  const { clienteId: usuarioId, items } = input;
+  return persistOrder(usuarioId, key, true, async (db, id) => {
+    if (!await orders.findCustomer(usuarioId, db)) fail(404, 'Selecciona un cliente activo.');
+    const ids = items.map(item => item.productoId);
+    if (new Set(ids).size !== ids.length) fail(400, 'Registra una sola línea por arreglo.');
+    const products = await orders.orderProducts(db, ids);
+    if (products.length !== ids.length) fail(409, 'Uno de los arreglos ya no está activo.');
+    const byId = new Map(products.map(product => [product.id, product]));
+    const lines = items.map(item => ({ ...item, producto: byId.get(item.productoId) }));
+    const messages = new Map(items.map(item => [item.productoId, item.mensaje]));
+    return confirmOrder(db, { id, usuarioId, actorId: user.id, input, lines, messages });
+  });
+}
+
+export async function customerAddresses(id) {
+  if (!await orders.findCustomer(id)) fail(404, 'Selecciona un cliente activo.');
+  return addresses(id);
 }
 
 export function cancel(id, user, input) {
@@ -161,6 +193,8 @@ export function cancel(id, user, input) {
       await orders.annulInvoice(db, id);
     }
     await orders.closePendingPayments(db, id);
+    await deactivateUnavailable(db, [...new Set(order.detallePedidoList.flatMap(line =>
+      line.producto.productoComponenteList.map(recipe => recipe.componenteId)))]);
     await updateReservations(db, id, 'LIBERADA');
     await orders.addHistory(db, { pedidoId: id, usuarioId: user.id, estado: 'CANCELADO', observacion: input.motivo });
     return serialize(await orders.findOrder(id, db), isOperator(user));

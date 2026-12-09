@@ -425,3 +425,75 @@ test('un lote antiguo conserva su fecha histórica y sale por caducidad una sola
   assert.equal(Number(item.saldo), 0);
   assert.equal(await prisma.movimientoInventario.count({ where: { loteId: legacy, tipo: 'CADUCIDAD' } }), 1);
 });
+
+test('el personal registra pedidos para un cliente sin tocar su carrito', async () => {
+  const clienteId = (await call('/auth/me', { cookie: customer })).usuario.id;
+  const addresses = await call(`/pedidos/clientes/${clienteId}/direcciones`, { cookie: admin });
+  assert.ok(addresses.data.some(row => row.id === delivery.direccionId));
+  const customers = await call('/pedidos/clientes', { cookie: admin });
+  assert.ok(customers.data.some(row => row.id === clienteId));
+  await call('/pedidos/clientes', { cookie: customer, expected: 403 });
+
+  await post('/carrito/items', customer, { productoId: 'PRD001', cantidad: 1 });
+  const data = { clienteId, items: [{ productoId: 'PRD001', cantidad: 1, mensaje: 'Por tu graduación' }],
+    entrega: { tipo: 'RETIRO', fechaProgramada: day } };
+  await post('/pedidos/registro', customer, data, 403);
+  const request = { method: 'POST', cookie: admin, data, key: randomUUID() };
+  const { data: order } = await call('/pedidos/registro', { ...request, expected: 201 });
+  assert.equal((await call('/pedidos/registro', request)).data.id, order.id);
+  assert.equal(order.estado, 'CONFIRMADO');
+  assert.equal(order.entrega.tipo, 'RETIRO');
+  assert.equal(order.costoEnvio, 0);
+  assert.equal(order.pagos[0].monto, order.total);
+  assert.equal(order.items[0].mensaje, 'Por tu graduación');
+  assert.equal((await call('/carrito', { cookie: customer })).data.cantidad, 1);
+  assert.equal((await call(`/pedidos/${order.id}`, { cookie: customer })).data.id, order.id);
+  assert.equal(await prisma.pago.count({ where: { pedidoId: order.id } }), 1);
+  assert.ok(await prisma.reservaInventario.count({ where: { pedidoId: order.id, estado: 'ACTIVA' } }));
+
+  const sent = await post('/pedidos/registro', admin, { ...data, entrega: delivery });
+  assert.equal(sent.data.entrega.tipo, 'DOMICILIO');
+  assert.equal(sent.data.entrega.ciudad, addresses.data.find(row => row.id === delivery.direccionId).ciudad);
+});
+
+test('el stock desactiva el arreglo y el personal decide si republicarlo tras una compra', async () => {
+  const component = 'F' + suffix();
+  const firstLot = 'L-' + suffix();
+  const secondLot = 'L-' + suffix();
+  await post('/componentes', admin, { id: component, nombre: 'Flor para reposición ' + component,
+    tipo: 'FLOR', unidad: 'TALLO', perecible: 'S', diasVidaUtil: 5, stockMinimo: 0 });
+  await call('/proveedores/' + supplier + '/componentes', { method: 'PUT', cookie: admin, data: { componentes: [component] } });
+  await receive(component, firstLot, 2, day);
+  const nombre = 'Arreglo de reposición ' + component;
+  const { data: arrangement } = await post('/productos', admin, { nombre, receta: [{ componenteId: component, cantidad: 2 }] });
+  const path = '/productos/' + arrangement.id;
+  const state = () => call('/admin/productos?q=' + encodeURIComponent(nombre), { cookie: admin }).then(result => result.data[0]);
+  const offers = () => call('/productos/reabastecidos', { cookie: admin }).then(result => result.data);
+  const activate = expected => call(path, { method: 'PUT', cookie: admin, data: { nombre, estado: 'A' }, expected });
+  const clienteId = (await call('/auth/me', { cookie: customer })).usuario.id;
+  await post('/pedidos/registro', admin, { clienteId, items: [{ productoId: arrangement.id, cantidad: 1 }],
+    entrega: { tipo: 'RETIRO', fechaProgramada: day } });
+  const stored = await prisma.producto.findUnique({ where: { id: arrangement.id } });
+  assert.equal(stored.estado, 'I');
+  assert.equal(stored.inactivoPorStock, true);
+  assert.equal((await state()).cantidadFabricable, 0);
+  assert.match((await activate(409)).error.message, /insumos suficientes/);
+  await call(path, { expected: 404 });
+  assert.ok(!(await offers()).some(row => row.id === arrangement.id));
+
+  await receive(component, secondLot, 4, day);
+  assert.equal((await state()).estado, 'I');
+  assert.equal((await state()).cantidadFabricable, 2);
+  assert.equal((await offers()).find(row => row.id === arrangement.id).cantidadFabricable, 2);
+  await patch(path + '/reactivacion', admin, { aceptar: false }, 204);
+  assert.equal((await state()).estado, 'I');
+  assert.ok(!(await offers()).some(row => row.id === arrangement.id));
+  await activate(200);
+
+  await post('/inventario/ajustes', admin, { loteId: secondLot, tipo: 'DETERIORO', cantidad: 4, motivo: 'Retiro de prueba' });
+  assert.equal((await state()).estado, 'I');
+  await receive(component, 'L-' + suffix(), 2, day);
+  await patch(path + '/reactivacion', admin, { aceptar: true }, 204);
+  assert.equal((await call(path)).data.cantidadFabricable, 1);
+  assert.ok(!(await offers()).some(row => row.id === arrangement.id));
+});

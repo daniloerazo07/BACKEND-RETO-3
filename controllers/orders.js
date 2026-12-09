@@ -8,11 +8,31 @@ export const own = async (req, res) => res.json(await orders.list(req.user, pagi
 export const list = async (req, res) => res.json(await orders.list(req.user, paginate(req.query), req.query, false));
 export const read = async (req, res) => res.json({ data: await orders.read(req.params.id, req.user) });
 
-export async function create(req, res) {
+function idempotencyKey(req) {
   const key = req.get('Idempotency-Key');
   if (key && !/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(key)) fail(400, 'La clave de la solicitud no es válida.');
-  const { data, repeated } = await orders.checkout(req.user, req.input, key);
+  return key;
+}
+
+export async function create(req, res) {
+  const { data, repeated } = await orders.checkout(req.user, req.input, idempotencyKey(req));
   res.location(req.baseUrl + '/' + data.id).status(repeated ? 200 : 201).json({ data });
+}
+
+export async function register(req, res) {
+  const { data, repeated } = await orders.registerOrder(req.user, req.input, idempotencyKey(req));
+  res.location(req.baseUrl + '/' + data.id).status(repeated ? 200 : 201).json({ data });
+}
+
+export async function customers(req, res) {
+  const page = paginate(req.query);
+  const [data, total] = await repository.listCustomers(page);
+  res.json(pageResponse(data, total, page));
+}
+
+export async function customerAddresses(req, res) {
+  if (!/^\d{10}$/.test(req.params.id)) fail(400, 'El código del cliente no es válido.');
+  res.json({ data: await orders.customerAddresses(req.params.id) });
 }
 
 export const cancel = async (req, res) => res.json({ data: await orders.cancel(req.params.id, req.user, req.input) });

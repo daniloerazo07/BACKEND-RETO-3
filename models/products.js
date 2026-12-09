@@ -4,10 +4,10 @@ export const recipeInclude = { productoComponenteList: { include: {
   componente: { select: { id: true, nombre: true, unidad: true, estado: true } }
 }, orderBy: { componenteId: 'asc' } } };
 
-export function listProducts(where, { skip, take }) {
+export function listProducts(where, { skip, take }, db = prisma) {
   return Promise.all([
-    prisma.producto.findMany({ where, skip, take, include: recipeInclude, orderBy: [{ fechaCreacion: 'asc' }, { id: 'asc' }] }),
-    prisma.producto.count({ where })
+    db.producto.findMany({ where, skip, take, include: recipeInclude, orderBy: [{ fechaCreacion: 'asc' }, { id: 'asc' }] }),
+    db.producto.count({ where })
   ]);
 }
 export const findProduct = (id, db = prisma) => db.producto.findUnique({ where: { id }, include: recipeInclude });

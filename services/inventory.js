@@ -3,6 +3,7 @@ import * as inventory from '../models/inventory.js';
 import { transaction } from '../models/transaction.js';
 import { checkedMoney, money, today } from '../utils/domain.js';
 import { fail } from '../utils/http.js';
+import { deactivateUnavailable } from './product-stock.js';
 
 export async function requirements(db, items) {
   const needs = new Map();
@@ -27,9 +28,10 @@ export async function requirements(db, items) {
   return needs;
 }
 
-export function reserveForOrder(db, pedidoId, needs) {
+export async function reserveForOrder(db, pedidoId, needs) {
   const rows = [...needs].map(([componenteId, cantidad]) => ({ pedidoId, componenteId, cantidad }));
-  return inventory.reserve(db, rows);
+  await inventory.reserve(db, rows);
+  await deactivateUnavailable(db, [...needs.keys()]);
 }
 
 export async function consume(db, pedidoId, usuarioId) {
@@ -81,6 +83,7 @@ export async function expireStock(db, usuarioId, componentIds) {
   const movements = lots.filter(lot => lot.fechaCaducidad && lot.fechaCaducidad < cutoff && lot.saldo.gt(0))
     .map(lot => ({ loteId: lot.id, usuarioId, tipo: 'CADUCIDAD', cantidad: lot.saldo, motivo: 'Salida por caducidad' }));
   if (movements.length) await inventory.addMovements(db, movements);
+  await deactivateUnavailable(db, componentIds);
   return movements.length;
 }
 
@@ -112,7 +115,9 @@ export function editComponent(id, input) {
       ...input, diasVidaUtil: perecible === 'S' ? input.diasVidaUtil : null
     });
     if (input.diasVidaUtil !== undefined) {
+      await deactivateUnavailable(db, [id]);
       await inventory.recalculateLotExpirations(db, id, input.diasVidaUtil);
+      await deactivateUnavailable(db, [id]);
     }
     return component;
   });
@@ -129,7 +134,9 @@ export function adjust(usuarioId, { loteId, tipo, cantidad, motivo }) {
     const snapshot = await inventory.inventorySnapshot(db, [lot.componenteId]);
     const balance = snapshot.lots.find(row => row.id === loteId).saldo;
     if (tipo !== 'AJUSTE_POSITIVO' && balance.lt(cantidad)) fail(409, 'La salida excede el saldo físico.');
+    if (tipo === 'AJUSTE_POSITIVO') await deactivateUnavailable(db, [lot.componenteId]);
     await inventory.addMovements(db, [{ loteId, usuarioId, tipo, cantidad, motivo }]);
+    if (tipo !== 'AJUSTE_POSITIVO') await deactivateUnavailable(db, [lot.componenteId]);
     return { loteId, saldo: tipo === 'AJUSTE_POSITIVO' ? balance.plus(cantidad) : balance.minus(cantidad) };
   });
 }

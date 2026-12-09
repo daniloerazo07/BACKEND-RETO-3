@@ -4,13 +4,12 @@ import { findComponents, inventorySnapshot } from '../models/inventory.js';
 import { transaction } from '../models/transaction.js';
 import { amount, checkedMoney, money, sum } from '../utils/domain.js';
 import { fail, pageResponse } from '../utils/http.js';
+import { buildableCount, deactivateUnavailable, stockForProducts } from './product-stock.js';
+
+const insufficientStock = 'No se puede activar el arreglo porque no hay insumos suficientes para fabricar al menos uno.';
 
 export function productDto({ productoComponenteList: recipe, ...product }, stock, metadata, internal = false) {
   const original = metadata.productos[product.id];
-  let available = 0;
-  if (product.estado === 'A' && recipe.length && recipe.every(row => row.componente.estado === 'A')) {
-    available = Math.min(99999, ...recipe.map(row => stock.get(row.componenteId)?.disponible.div(row.cantidad).floor().toNumber() ?? 0));
-  }
   const { id, nombre, descripcion, imagen, precio } = product;
   const dto = {
     id, nombre, descripcion, precio: amount(precio), imagen,
@@ -18,7 +17,7 @@ export function productDto({ productoComponenteList: recipe, ...product }, stock
     alt: original?.imagen === imagen ? original.alt : 'Arreglo floral ' + nombre,
     detalle: original?.detalle ?? recipe.map(row => row.componente.nombre).slice(0, 2).join(' · '),
     crop: original?.imagen === imagen ? original.crop : '',
-    cantidadFabricable: available
+    cantidadFabricable: internal || product.estado === 'A' ? buildableCount(recipe, stock) : 0
   };
   if (internal) {
     dto.estado = product.estado;
@@ -33,21 +32,24 @@ export async function catalog(page, query, internal = false) {
     ...(internal ? {} : { estado: 'A' }),
     ...(query?.trim() ? { nombre: { contains: query.trim(), mode: 'insensitive' } } : {})
   };
-  const [rows, total] = await products.listProducts(where, page);
-  const { components } = await inventorySnapshot(undefined, componentIds(rows));
-  const metadata = await catalogMetadata();
-  return pageResponse(rows.map(row => productDto(row, components, metadata, internal)), total, page);
-}
-
-function componentIds(rows) {
-  return [...new Set(rows.flatMap(row => row.productoComponenteList.map(line => line.componenteId)))];
+  return transaction(async db => {
+    await deactivateUnavailable(db);
+    const [rows, total] = await products.listProducts(where, page, db);
+    const stock = await stockForProducts(db, rows);
+    const metadata = await catalogMetadata(db);
+    return pageResponse(rows.map(row => productDto(row, stock, metadata, internal)), total, page);
+  });
 }
 
 export async function publicProduct(id) {
-  const row = await products.findProduct(id);
-  if (row?.estado !== 'A') fail(404, 'El arreglo no está disponible.');
-  const { components } = await inventorySnapshot(undefined, componentIds([row]));
-  return productDto(row, components, await catalogMetadata());
+  const product = await transaction(async db => {
+    await deactivateUnavailable(db, undefined, id);
+    const row = await products.findProduct(id, db);
+    if (row?.estado !== 'A') return null;
+    return productDto(row, await stockForProducts(db, [row]), await catalogMetadata(db));
+  });
+  if (!product) fail(404, 'El arreglo no está disponible.');
+  return product;
 }
 
 async function validateRecipe(db, recipe) {
@@ -99,8 +101,7 @@ export function create({ receta, categorias, ...data }) {
     const precio = await calculatedPrice(db, receta);
     const row = await products.createProduct(db, { ...data, id, precio }, receta);
     if (categorias?.length) await setOccasions(db, row.id, categorias);
-    const { components } = await inventorySnapshot(db, componentIds([row]));
-    return productDto(row, components, await catalogMetadata(db), true);
+    return productDto(row, await stockForProducts(db, [row]), await catalogMetadata(db), true);
   }, 'ReadCommitted');
 }
 
@@ -108,14 +109,15 @@ export function edit(id, { categorias, ...data }) {
   return transaction(async db => {
     const previous = await products.findProduct(id, db);
     if (!previous) fail(404, 'El arreglo no existe.');
-    if (data.estado === 'A' && (!previous.productoComponenteList.length
-      || previous.productoComponenteList.some(line => line.componente.estado !== 'A'))) {
-      fail(409, 'Activa los componentes de la receta antes de publicar el arreglo.');
-    }
-    const row = await products.updateProduct(db, id, data);
+    const stock = await stockForProducts(db, [previous]);
+    const available = buildableCount(previous.productoComponenteList, stock);
+    if (data.estado === 'A' && !available) fail(409, insufficientStock);
+    const stockStatus = previous.estado === 'A' && !available ? { estado: 'I', inactivoPorStock: true } : {};
+    const row = await products.updateProduct(db, id, {
+      ...data, ...(data.estado ? { inactivoPorStock: false } : stockStatus)
+    });
     if (categorias) await setOccasions(db, id, categorias);
-    const { components } = await inventorySnapshot(db, componentIds([row]));
-    return productDto(row, components, await catalogMetadata(db), true);
+    return productDto(row, stock, await catalogMetadata(db), true);
   });
 }
 
@@ -128,7 +130,33 @@ export function recipe(id, lines) {
     await validateRecipe(db, lines);
     const precio = await calculatedPrice(db, lines);
     const row = await products.replaceRecipe(db, id, lines, precio);
-    const { components } = await inventorySnapshot(db, componentIds([row]));
-    return productDto(row, components, await catalogMetadata(db), true);
+    return productDto(row, await stockForProducts(db, [row]), await catalogMetadata(db), true);
+  });
+}
+
+export function restockOffers() {
+  return transaction(async db => {
+    await deactivateUnavailable(db);
+    const rows = await db.producto.findMany({ where: { estado: 'I', inactivoPorStock: true },
+      include: products.recipeInclude, orderBy: { nombre: 'asc' } });
+    const stock = await stockForProducts(db, rows);
+    return rows.map(({ id, nombre, productoComponenteList }) => ({
+      id, nombre, cantidadFabricable: buildableCount(productoComponenteList, stock)
+    })).filter(row => row.cantidadFabricable > 0);
+  });
+}
+
+export function decideRestock(id, aceptar) {
+  return transaction(async db => {
+    const product = await products.findProduct(id, db);
+    if (!product) fail(404, 'El arreglo no existe.');
+    if (!product.inactivoPorStock) {
+      if (!aceptar || product.estado === 'A') return;
+      fail(409, 'La alerta ya fue resuelta. Puedes gestionar el estado en Arreglos.');
+    }
+    if (aceptar && !buildableCount(product.productoComponenteList, await stockForProducts(db, [product]))) {
+      fail(409, insufficientStock);
+    }
+    await products.updateProduct(db, id, { estado: aceptar ? 'A' : 'I', inactivoPorStock: false });
   });
 }

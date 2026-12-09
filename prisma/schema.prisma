@@ -96,6 +96,7 @@ model Producto {
   imagen                 String?              @map("prd_imagen") @db.VarChar(500)
   fechaCreacion          DateTime             @default(now()) @map("prd_fecha_creacion") @db.Timestamp(3)
   estado                 String               @default("A") @map("prd_estado") @db.Char(1)
+  inactivoPorStock       Boolean              @default(false) @map("prd_inactivo_por_stock")
   productoComponenteList ProductoComponente[]
   detalleCarritoList     DetalleCarrito[]
   detallePedidoList      DetallePedido[]

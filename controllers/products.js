@@ -13,6 +13,11 @@ export async function create(req, res) {
   res.location(req.baseUrl + '/' + data.id).status(201).json({ data });
 }
 export const edit = async (req, res) => res.json({ data: await products.edit(req.params.id, req.input) });
+export const restockOffers = async (_req, res) => res.json({ data: await products.restockOffers() });
+export async function decideRestock(req, res) {
+  await products.decideRestock(req.params.id, req.input.aceptar);
+  res.sendStatus(204);
+}
 export const recipe = async (req, res) => res.json({ data: await products.recipe(req.params.id, req.input.receta) });
 export async function deactivate(req, res) {
   await products.edit(req.params.id, { estado: 'I' });
